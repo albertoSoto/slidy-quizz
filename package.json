@@ -9,7 +9,6 @@
     "start": "next start",
     "lint": "next lint",
     "type-check": "tsc --noEmit",
-    "dev:ngrok": "NGROK_AUTHTOKEN=your_token pnpm dev",
     "test": "echo \"No tests yet\" && exit 0"
   },
   "keywords": [

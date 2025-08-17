@@ -10,11 +10,46 @@ export default function PresenterView() {
   const [availablePresentations, setAvailablePresentations] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<string>('');
   const [loading, setLoading] = useState(false);
+  const [renderedSlideHtml, setRenderedSlideHtml] = useState<string>('');
 
   useEffect(() => {
     // Fetch available presentations
     fetchPresentations();
   }, []);
+
+  useEffect(() => {
+    // Render current slide when it changes
+    if (currentSlide && presentation) {
+      renderCurrentSlide();
+    }
+  }, [currentSlide, presentation]);
+
+  const renderCurrentSlide = async () => {
+    if (!presentation || currentSlide === null) return;
+
+    try {
+      const response = await fetch('/api/presentation/render-slide', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          slideIndex: presentation.currentSlideIndex
+        })
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setRenderedSlideHtml(data.renderedHtml);
+      } else {
+        console.error('Failed to render slide');
+        setRenderedSlideHtml(currentSlide.content.replace(/\n/g, '<br>'));
+      }
+    } catch (error) {
+      console.error('Error rendering slide:', error);
+      setRenderedSlideHtml(currentSlide.content.replace(/\n/g, '<br>'));
+    }
+  };
 
   const fetchPresentations = async () => {
     try {
@@ -142,7 +177,11 @@ export default function PresenterView() {
                 <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-6 mb-4">
                   <h3 className="text-xl font-bold mb-4">{currentSlide.title}</h3>
                   <div className="prose dark:prose-invert max-w-none">
-                    <div dangerouslySetInnerHTML={{ __html: currentSlide.content.replace(/\n/g, '<br>') }} />
+                    {renderedSlideHtml ? (
+                      <div dangerouslySetInnerHTML={{ __html: renderedSlideHtml }} />
+                    ) : (
+                      <div dangerouslySetInnerHTML={{ __html: currentSlide.content.replace(/\n/g, '<br>') }} />
+                    )}
                   </div>
                 </div>
 

@@ -11,46 +11,60 @@ export class PresentationService {
 
   static parsePresentationFile(content: string): { slides: PresentationSlide[]; title?: string } {
     try {
-      // Split content by slide separators (---)
-      const parts = content.split(/^---$/gm);
       const slides: PresentationSlide[] = [];
       let globalTitle: string | undefined;
 
+      // Split content by slide separators (---) on their own lines
+      const parts = content.split(/^---\s*$/gm);
+      
       for (let i = 0; i < parts.length; i++) {
-        const part = parts[i].trim();
+        let part = parts[i].trim();
         if (!part) continue;
 
-        // Check if this part starts with YAML frontmatter
         let yamlContent = '';
         let markdownContent = '';
         
-        if (part.startsWith('---')) {
-          // This is a YAML frontmatter section
-          const yamlEnd = part.indexOf('---', 3);
-          if (yamlEnd !== -1) {
-            yamlContent = part.substring(3, yamlEnd).trim();
-            markdownContent = part.substring(yamlEnd + 3).trim();
-          } else {
-            yamlContent = part.substring(3).trim();
+        const lines = part.split('\n');
+        
+        // Check if we have YAML frontmatter (lines before another --- or end of content)
+        let yamlEndIndex = -1;
+        let hasYaml = false;
+        
+        // Look for patterns that suggest YAML content (key: value pairs)
+        for (let j = 0; j < Math.min(lines.length, 10); j++) {
+          const line = lines[j].trim();
+          if (line.includes(':') && !line.startsWith('#')) {
+            hasYaml = true;
+            break;
           }
-        } else {
-          // Check if it starts with YAML (no leading ---)
-          const lines = part.split('\n');
-          let yamlEndIndex = -1;
-          
+        }
+        
+        if (hasYaml) {
+          // Find the end of YAML content
           for (let j = 0; j < lines.length; j++) {
-            if (lines[j].trim() === '---') {
+            const line = lines[j].trim();
+            if (line === '---') {
+              yamlEndIndex = j;
+              break;
+            }
+            // If we hit a markdown header or other markdown content, stop
+            if (line.startsWith('#') || line.startsWith('!') || line.startsWith('[')) {
               yamlEndIndex = j;
               break;
             }
           }
           
-          if (yamlEndIndex !== -1) {
+          if (yamlEndIndex > 0) {
             yamlContent = lines.slice(0, yamlEndIndex).join('\n').trim();
             markdownContent = lines.slice(yamlEndIndex + 1).join('\n').trim();
           } else {
-            markdownContent = part;
+            // Assume all YAML if no clear end
+            yamlContent = part;
+            markdownContent = '';
           }
+        } else {
+          // No YAML, all markdown
+          markdownContent = part;
         }
 
         // Parse YAML frontmatter
