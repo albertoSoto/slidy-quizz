@@ -10,19 +10,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const isRunning = NgrokService.isRunning();
     const url = NgrokService.getUrl();
     
-    if (!isRunning && process.env.NGROK_AUTHTOKEN) {
-      // Try to start ngrok if it's not running but we have an auth token
-      console.log('Attempting to start ngrok...');
-      const startedUrl = await NgrokService.start();
-      
-      return res.status(200).json({ 
-        success: true,
-        isRunning: true,
-        url: startedUrl,
-        status: 'started'
-      });
-    }
-    
     return res.status(200).json({ 
       success: true,
       isRunning,

@@ -21,6 +21,7 @@ export default function PresenterView() {
     url: string | null;
     hasAuthToken: boolean;
   }>({ isRunning: false, url: null, hasAuthToken: false });
+  const [ngrokStarting, setNgrokStarting] = useState(false);
 
   useEffect(() => {
     // Fetch available presentations
@@ -65,6 +66,46 @@ export default function PresenterView() {
       }
     } catch (error) {
       console.error('Error checking ngrok status:', error);
+    }
+  };
+
+  const startNgrok = async () => {
+    if (!ngrokStatus.hasAuthToken) {
+      alert('NGROK_AUTHTOKEN is required to start ngrok tunnel');
+      return;
+    }
+    
+    setNgrokStarting(true);
+    try {
+      console.log('Starting ngrok tunnel...');
+      const response = await fetch('/api/start-ngrok', {
+        method: 'POST'
+      });
+      
+      if (response.ok) {
+        const data = await response.json();
+        console.log('Ngrok started successfully:', data);
+        setNgrokStatus({
+          isRunning: true,
+          url: data.url,
+          hasAuthToken: ngrokStatus.hasAuthToken
+        });
+        
+        // Re-render current slide with new ngrok URL
+        if (currentSlide && presentation) {
+          console.log('Re-rendering slide with new ngrok URL');
+          renderCurrentSlide();
+        }
+      } else {
+        const error = await response.text();
+        console.error('Failed to start ngrok:', error);
+        alert(`Failed to start ngrok: ${error}`);
+      }
+    } catch (error) {
+      console.error('Error starting ngrok:', error);
+      alert(`Error starting ngrok: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    } finally {
+      setNgrokStarting(false);
     }
   };
 
@@ -301,6 +342,15 @@ export default function PresenterView() {
                   <span className="text-sm">
                     {ngrokStatus.isRunning ? 'Public Access' : 'Local Only'}
                   </span>
+                  {!ngrokStatus.isRunning && ngrokStatus.hasAuthToken && (
+                    <button
+                      onClick={startNgrok}
+                      disabled={ngrokStarting}
+                      className="ml-2 px-2 py-1 bg-blue-500 text-white text-xs rounded hover:bg-blue-600 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+                    >
+                      {ngrokStarting ? 'Starting...' : 'Start Tunnel'}
+                    </button>
+                  )}
                 </div>
                 <span className="text-sm text-gray-500">
                   {connectedClients} viewers

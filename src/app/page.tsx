@@ -18,6 +18,17 @@ export default function Home() {
     }
   }, [pollId]);
 
+  // Add ngrok warning bypass header
+  useEffect(() => {
+    if (window.location.hostname.includes('.ngrok')) {
+      // Set the ngrok-skip-browser-warning header for ngrok URLs
+      const metaTag = document.createElement('meta');
+      metaTag.httpEquiv = 'ngrok-skip-browser-warning';
+      metaTag.content = 'true';
+      document.head.appendChild(metaTag);
+    }
+  }, []);
+
   const fetchPollData = async () => {
     if (!pollId) return;
     

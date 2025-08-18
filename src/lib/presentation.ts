@@ -78,13 +78,20 @@ export class PresentationService {
 
   private static generatePollContent(poll: any, pollId: string): string {
     const ngrokUrl = NgrokService.getUrl() || 'http://localhost:3000';
-    const qrCodeUrl = `${ngrokUrl}/api/qr/${pollId}`;
+    
+    console.log(`🎯 Generating poll content for ${pollId} with ngrok URL: ${ngrokUrl}`);
+    
+    // Use localhost for QR image URL to avoid ngrok browser wall
+    // Include ngrok URL as base64 parameter so cache serves different images for different ngrok URLs
+    const port = process.env.PORT || '3000';
+    const ngrokUrlBase64 = Buffer.from(ngrokUrl).toString('base64');
+    const qrImageUrl = `http://localhost:${port}/api/qr/${pollId}?url=${ngrokUrlBase64}`;
     
     return `# ${poll.question}
 
 Vote using your mobile device:
 
-![QR Code](${qrCodeUrl})
+![QR Code](${qrImageUrl})
 
 **Options:**
 ${poll.options.map((option: string, index: number) => `${index + 1}. ${option}`).join('\n')}
@@ -120,8 +127,15 @@ Results for poll: **${resultsFor}**
 
   static async renderSlideToHtml(slide: PresentationSlide): Promise<string> {
     try {
-      // Replace QR code placeholders
       let content = slide.content;
+      
+      // For poll slides, dynamically generate content with current ngrok URL
+      if (slide.type === 'poll' && slide.poll) {
+        const pollId = slide.poll.id || `slide-${slide.id}`;
+        content = this.generatePollContent(slide.poll, pollId);
+      }
+      
+      // Replace any remaining QR code placeholders
       const pollId = slide.poll?.id || `slide-${slide.id}`;
       
       // Use localhost with current port for QR image URL to avoid ngrok browser wall

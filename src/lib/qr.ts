@@ -2,10 +2,15 @@ import QRCode from 'qrcode';
 import { NgrokService } from './ngrok';
 
 export class QRService {
-  static async generateQR(pollId: string, format: 'svg' | 'png' | 'dataURL' = 'png'): Promise<string | Buffer> {
+  static async generateQR(pollId: string, format: 'svg' | 'png' | 'dataURL' = 'png', providedBaseUrl?: string): Promise<string | Buffer> {
     try {
-      const baseUrl = NgrokService.getUrl() || process.env.NGROK_URL || 'http://localhost:3000';
-      const voteUrl = `${baseUrl}?poll=${pollId}`;
+      const baseUrl = providedBaseUrl || NgrokService.getUrl() || process.env.NGROK_URL || 'http://localhost:3000';
+      
+      // Add ngrok-skip-browser-warning header to bypass ngrok browser warning
+      let voteUrl = `${baseUrl}?poll=${pollId}`;
+      if (baseUrl.includes('.ngrok')) {
+        voteUrl = `${baseUrl}?poll=${pollId}&ngrok-skip-browser-warning=true`;
+      }
       
       const options = {
         width: 256,
@@ -48,6 +53,12 @@ export class QRService {
 
   static getVoteUrl(pollId: string): string {
     const baseUrl = NgrokService.getUrl() || process.env.NGROK_URL || 'http://localhost:3000';
+    
+    // Add ngrok-skip-browser-warning header to bypass ngrok browser warning
+    if (baseUrl.includes('.ngrok')) {
+      return `${baseUrl}?poll=${pollId}&ngrok-skip-browser-warning=true`;
+    }
+    
     return `${baseUrl}?poll=${pollId}`;
   }
 }

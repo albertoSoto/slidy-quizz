@@ -2,13 +2,33 @@ import ngrok from '@ngrok/ngrok';
 
 let ngrokUrl: string | null = null;
 let ngrokListener: any = null;
+let isStarting: boolean = false;
 
 export class NgrokService {
   static async start(port: number = 3000): Promise<string> {
     try {
-      if (ngrokUrl) {
+      // If already running, return existing URL
+      if (ngrokUrl && ngrokListener) {
         console.log('ngrok already running:', ngrokUrl);
         return ngrokUrl;
+      }
+
+      // If already starting, wait for it to complete
+      if (isStarting) {
+        console.log('ngrok is already starting, waiting...');
+        // Wait for the current start process to complete
+        let attempts = 0;
+        while (isStarting && attempts < 30) { // Wait max 30 seconds
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          attempts++;
+          if (ngrokUrl) {
+            console.log('ngrok started by another process:', ngrokUrl);
+            return ngrokUrl;
+          }
+        }
+        if (isStarting) {
+          throw new Error('Timeout waiting for ngrok to start');
+        }
       }
 
       const authToken = process.env.NGROK_AUTHTOKEN;
@@ -17,24 +37,40 @@ export class NgrokService {
         return `http://localhost:${port}`;
       }
 
-      console.log('Starting ngrok tunnel...');
+      isStarting = true;
+      console.log('Attempting to start ngrok...');
       
-      // Establish the ngrok tunnel
-      ngrokListener = await ngrok.forward({
-        addr: port,
-        authtoken: authToken,
-        domain: process.env.NGROK_SUBDOMAIN || undefined,
-        region: process.env.NGROK_REGION || 'us',
-      });
+      try {
+        // First close any existing tunnel
+        if (ngrokListener) {
+          console.log('Closing existing ngrok tunnel...');
+          await ngrokListener.close();
+          ngrokListener = null;
+          ngrokUrl = null;
+        }
 
-      ngrokUrl = ngrokListener.url();
-      console.log(`ngrok tunnel established: ${ngrokUrl}`);
-      
-      // Set environment variable for other parts of the app
-      process.env.NGROK_URL = ngrokUrl || undefined;
-      
-      return ngrokUrl || `http://localhost:${port}`;
+        console.log('Starting ngrok tunnel...');
+        
+        // Establish the ngrok tunnel
+        ngrokListener = await ngrok.forward({
+          addr: port,
+          authtoken: authToken,
+          domain: process.env.NGROK_SUBDOMAIN || undefined,
+          region: process.env.NGROK_REGION || 'us',
+        });
+
+        ngrokUrl = ngrokListener.url();
+        console.log(`ngrok tunnel established: ${ngrokUrl}`);
+        
+        // Set environment variable for other parts of the app
+        process.env.NGROK_URL = ngrokUrl || undefined;
+        
+        return ngrokUrl || `http://localhost:${port}`;
+      } finally {
+        isStarting = false;
+      }
     } catch (error) {
+      isStarting = false;
       console.error('Failed to start ngrok:', error);
       // Fallback to localhost
       const fallbackUrl = `http://localhost:${port}`;
@@ -50,11 +86,13 @@ export class NgrokService {
         await ngrokListener.close();
         ngrokListener = null;
         ngrokUrl = null;
+        isStarting = false;
         delete process.env.NGROK_URL;
         console.log('ngrok tunnel stopped');
       }
     } catch (error) {
       console.error('Error stopping ngrok:', error);
+      isStarting = false;
     }
   }
 
@@ -68,6 +106,7 @@ export class NgrokService {
 }
 
 // Auto-start ngrok when the module is imported (for development)
+// Protected against multiple instances by the start() method logic
 if (process.env.NODE_ENV === 'development' && process.env.NGROK_AUTHTOKEN) {
   NgrokService.start().catch(console.error);
 }

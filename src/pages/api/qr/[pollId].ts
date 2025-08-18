@@ -20,17 +20,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(400).json({ error: 'Invalid format. Supported: png, svg, dataURL' });
     }
 
-    const qrResult = await QRService.generateQR(pollId, format as 'png' | 'svg' | 'dataURL');
+    // Check if a specific URL is provided via query parameter
+    let baseUrl: string | undefined;
+    if (req.query.url && typeof req.query.url === 'string') {
+      try {
+        baseUrl = Buffer.from(req.query.url, 'base64').toString('utf8');
+        console.log(`🎯 Using provided base URL for QR: ${baseUrl}`);
+      } catch (error) {
+        console.error('Failed to decode base64 URL parameter:', error);
+      }
+    }
+    
+    const qrResult = await QRService.generateQR(pollId, format as 'png' | 'svg' | 'dataURL', baseUrl);
 
     switch (format) {
       case 'png':
         res.setHeader('Content-Type', 'image/png');
-        res.setHeader('Cache-Control', 'public, max-age=3600'); // Cache for 1 hour
+        res.setHeader('Cache-Control', 'public, max-age=3600'); // Cache for 1 hour - safe now with URL-based cache key
         return res.send(qrResult);
         
       case 'svg':
         res.setHeader('Content-Type', 'image/svg+xml');
-        res.setHeader('Cache-Control', 'public, max-age=3600');
+        res.setHeader('Cache-Control', 'public, max-age=3600'); // Cache for 1 hour - safe now with URL-based cache key
         return res.send(qrResult);
         
       case 'dataURL':
