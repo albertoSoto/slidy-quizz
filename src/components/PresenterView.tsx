@@ -1,15 +1,20 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { usePresentation, usePolling, useSocket } from '@/hooks/useSocket';
+import { usePolling, useSocket } from '@/hooks/useSocket';
 
 export default function PresenterView() {
-  const { presentation, currentSlide, navigateSlide } = usePresentation();
   const { activePolls } = usePolling();
-  const { isConnected, connectedClients } = useSocket();
+  const { socket, isConnected, connectedClients } = useSocket();
+  
+  // Local presentation state (not managed by WebSocket)
+  const [presentation, setPresentation] = useState<any>(null);
+  const [currentSlide, setCurrentSlide] = useState<any>(null);
+  
   const [availablePresentations, setAvailablePresentations] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<string>('');
   const [loading, setLoading] = useState(false);
+  const [password, setPassword] = useState<string>('');
   const [renderedSlideHtml, setRenderedSlideHtml] = useState<string>('');
   const [ngrokStatus, setNgrokStatus] = useState<{
     isRunning: boolean;
@@ -23,6 +28,29 @@ export default function PresenterView() {
     // Check ngrok status
     checkNgrokStatus();
   }, []);
+
+  useEffect(() => {
+    // Listen for poll events to debug
+    if (socket) {
+      socket.on('poll-started', (poll) => {
+        console.log('✅ Received poll-started event:', poll);
+      });
+
+      socket.on('poll-stopped', (poll) => {
+        console.log('⏹️ Received poll-stopped event:', poll);
+      });
+
+      socket.on('poll-error', (error) => {
+        console.error('❌ Poll error from server:', error);
+      });
+
+      return () => {
+        socket.off('poll-started');
+        socket.off('poll-stopped');
+        socket.off('poll-error');
+      };
+    }
+  }, [socket]);
 
   const checkNgrokStatus = async () => {
     try {
@@ -43,12 +71,27 @@ export default function PresenterView() {
   useEffect(() => {
     // Render current slide when it changes
     if (currentSlide && presentation) {
+      console.log('🔄 useEffect triggered for slide render:', {
+        slideIndex: presentation.currentSlideIndex,
+        slideType: currentSlide.type,
+        slideTitle: currentSlide.title
+      });
       renderCurrentSlide();
     }
   }, [currentSlide, presentation]);
 
   const renderCurrentSlide = async () => {
-    if (!presentation || currentSlide === null) return;
+    if (!presentation || currentSlide === null) {
+      console.log('Cannot render slide: no presentation or currentSlide');
+      return;
+    }
+
+    console.log('🎨 Rendering slide:', {
+      index: presentation.currentSlideIndex,
+      type: currentSlide.type,
+      title: currentSlide.title,
+      hasAutoQR: currentSlide.content.includes('{{AUTO_POLL_QR}}')
+    });
 
     try {
       const response = await fetch('/api/presentation/render-slide', {
@@ -64,13 +107,28 @@ export default function PresenterView() {
 
       if (response.ok) {
         const data = await response.json();
+        console.log('✅ Slide rendered successfully:', {
+          hasRenderedHtml: !!data.renderedHtml,
+          htmlLength: data.renderedHtml?.length,
+          containsImg: data.renderedHtml?.includes('<img'),
+          renderedHtml: data.renderedHtml
+        });
         setRenderedSlideHtml(data.renderedHtml);
+        
+        // Add image load/error listeners after setting HTML
+        setTimeout(() => {
+          const images = document.querySelectorAll('img[src*="/api/qr/"]');
+          images.forEach(img => {
+            img.addEventListener('load', () => console.log('🖼️ QR Image loaded successfully:', img.src));
+            img.addEventListener('error', (e) => console.error('❌ QR Image failed to load:', img.src, e));
+          });
+        }, 100);
       } else {
-        console.error('Failed to render slide');
+        console.error('❌ Failed to render slide:', response.status);
         setRenderedSlideHtml(currentSlide.content.replace(/\n/g, '<br>'));
       }
     } catch (error) {
-      console.error('Error rendering slide:', error);
+      console.error('❌ Error rendering slide:', error);
       setRenderedSlideHtml(currentSlide.content.replace(/\n/g, '<br>'));
     }
   };
@@ -86,12 +144,21 @@ export default function PresenterView() {
   };
 
   const loadPresentation = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || !password) {
+      alert('Please select a presentation and enter the password');
+      return;
+    }
 
     setLoading(true);
     try {
       console.log('Loading presentation:', selectedFile);
-      const response = await fetch(`/api/presentation/load/${selectedFile}`);
+      const response = await fetch(`/api/presentation/load/${selectedFile}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password })
+      });
       
       if (!response.ok) {
         const errorText = await response.text();
@@ -105,6 +172,21 @@ export default function PresenterView() {
       if (!data.success) {
         throw new Error(data.error || 'Failed to load presentation');
       }
+
+      // Set local presentation state
+      const loadedPresentation = {
+        ...data.presentation,
+        currentSlideIndex: 0
+      };
+      setPresentation(loadedPresentation);
+      setCurrentSlide(loadedPresentation.slides[0]);
+      
+      // Check if the first slide is a poll slide and activate it
+      const firstSlide = loadedPresentation.slides[0];
+      if (firstSlide) {
+        console.log('First slide loaded:', { type: firstSlide.type, title: firstSlide.title });
+        await handleSlideChange(firstSlide, 0);
+      }
       
     } catch (error) {
       console.error('Error loading presentation:', error);
@@ -115,28 +197,87 @@ export default function PresenterView() {
   };
 
   const handleNavigation = async (direction: 'next' | 'previous') => {
+    if (!presentation) {
+      console.error('No presentation loaded');
+      return;
+    }
+
+    const currentIndex = presentation.currentSlideIndex;
+    let newIndex = currentIndex;
+
+    if (direction === 'next' && currentIndex < presentation.slides.length - 1) {
+      newIndex = currentIndex + 1;
+    } else if (direction === 'previous' && currentIndex > 0) {
+      newIndex = currentIndex - 1;
+    }
+
+    console.log('Navigation:', { direction, currentIndex, newIndex, totalSlides: presentation.slides.length });
+
+    if (newIndex !== currentIndex) {
+      // Update local presentation state
+      const updatedPresentation = {
+        ...presentation,
+        currentSlideIndex: newIndex
+      };
+      
+      const newSlide = presentation.slides[newIndex];
+      console.log('Navigating to slide:', { index: newIndex, type: newSlide.type, title: newSlide.title });
+      
+      // Update local state
+      setPresentation(updatedPresentation);
+      setCurrentSlide(newSlide);
+      
+      // Handle poll management via WebSocket when slide changes
+      await handleSlideChange(newSlide, newIndex);
+    }
+  };
+
+  const handleSlideChange = async (slide: any, slideIndex: number) => {
+    console.log('handleSlideChange called:', { 
+      slideType: slide.type, 
+      slideIndex, 
+      hasSocket: !!socket, 
+      socketConnected: socket?.connected,
+      isConnected 
+    });
+    
+    if (!socket) {
+      console.error('No socket connection available');
+      return;
+    }
+
+    if (!socket.connected) {
+      console.error('Socket is not connected');
+      return;
+    }
+
     try {
-      // Primary navigation via Socket.IO
-      navigateSlide(direction);
-      
-      // Note: The Socket.IO navigation should handle everything including poll activation/deactivation
-      // HTTP endpoint is kept as backup but not called to avoid conflicts
-      
-    } catch (error) {
-      console.error('Error navigating:', error);
-      
-      // Fallback to HTTP API only if Socket.IO fails
-      try {
-        const response = await fetch(`/api/presentation/navigate/${direction}`, {
-          method: 'POST',
+      // If this is a poll slide, start the poll
+      if (slide.type === 'poll' && slide.poll) {
+        console.log('Starting poll:', {
+          id: slide.poll.id,
+          question: slide.poll.question,
+          optionsCount: slide.poll.options.length
         });
         
-        if (!response.ok) {
-          console.error('Navigation failed via HTTP fallback');
-        }
-      } catch (httpError) {
-        console.error('HTTP navigation fallback also failed:', httpError);
+        socket.emit('start-poll', {
+          id: slide.poll.id,
+          question: slide.poll.question,
+          options: slide.poll.options,
+          slideIndex
+        });
+        
+        console.log('start-poll event emitted');
       }
+      
+      // If this is a results slide, stop the associated poll
+      if (slide.type === 'results' && slide.resultsFor) {
+        console.log('Stopping poll:', slide.resultsFor);
+        socket.emit('stop-poll', { pollId: slide.resultsFor });
+        console.log('stop-poll event emitted');
+      }
+    } catch (error) {
+      console.error('Error handling slide change:', error);
     }
   };
 
@@ -185,11 +326,11 @@ export default function PresenterView() {
               <label className="block text-sm font-medium mb-2">
                 Select Presentation
               </label>
-              <div className="flex gap-3">
+              <div className="space-y-3">
                 <select
                   value={selectedFile}
                   onChange={(e) => setSelectedFile(e.target.value)}
-                  className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
                 >
                   <option value="">Choose a presentation...</option>
                   {availablePresentations.map((file) => (
@@ -198,13 +339,22 @@ export default function PresenterView() {
                     </option>
                   ))}
                 </select>
-                <button
-                  onClick={loadPresentation}
-                  disabled={!selectedFile || loading}
-                  className="px-6 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-                >
-                  {loading ? 'Loading...' : 'Load'}
-                </button>
+                <div className="flex gap-3">
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter password"
+                    className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                  />
+                  <button
+                    onClick={loadPresentation}
+                    disabled={!selectedFile || !password || loading}
+                    className="px-6 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+                  >
+                    {loading ? 'Loading...' : 'Load'}
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -230,7 +380,11 @@ export default function PresenterView() {
                   <h3 className="text-xl font-bold mb-4">{currentSlide.title}</h3>
                   <div className="prose dark:prose-invert max-w-none">
                     {renderedSlideHtml ? (
-                      <div dangerouslySetInnerHTML={{ __html: renderedSlideHtml }} />
+                      <div 
+                        dangerouslySetInnerHTML={{ __html: renderedSlideHtml }}
+                        onLoad={(e) => console.log('Content loaded:', e)}
+                        onError={(e) => console.error('Content error:', e)}
+                      />
                     ) : (
                       <div dangerouslySetInnerHTML={{ __html: currentSlide.content.replace(/\n/g, '<br>') }} />
                     )}

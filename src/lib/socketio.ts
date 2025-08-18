@@ -152,81 +152,59 @@ export const initSocketIO = (res: SocketIONextApiResponse): SocketIOServer => {
       }
     });
     
-    // Handle presentation navigation
-    socket.on('navigate-slide', (direction: 'next' | 'previous') => {
+    // Handle poll start (triggered by presenter)
+    socket.on('start-poll', (data: { id: string; question: string; options: string[]; slideIndex?: number }) => {
       try {
-        if (!currentPresentation) {
-          socket.emit('navigation-error', { message: 'No presentation loaded' });
-          return;
+        // First, stop all currently active polls
+        const activePolls = Array.from(polls.values()).filter(p => p.active);
+        activePolls.forEach(activePoll => {
+          activePoll.active = false;
+          io.emit('poll-stopped', activePoll);
+        });
+        
+        const { id, question, options, slideIndex } = data;
+        
+        // Check if this poll already exists, if so reactivate it, otherwise create new
+        let poll = polls.get(id);
+        if (poll) {
+          poll.active = true;
+        } else {
+          poll = {
+            id,
+            question,
+            options: options.map((option, index) => ({
+              id: index,
+              text: option,
+              votes: 0
+            })),
+            active: true,
+            totalVotes: 0,
+            slideIndex
+          };
+          polls.set(id, poll);
         }
         
-        const { slides, currentSlideIndex } = currentPresentation;
-        let newIndex = currentSlideIndex;
-        
-        if (direction === 'next' && currentSlideIndex < slides.length - 1) {
-          newIndex = currentSlideIndex + 1;
-        } else if (direction === 'previous' && currentSlideIndex > 0) {
-          newIndex = currentSlideIndex - 1;
-        }
-        
-        if (newIndex !== currentSlideIndex) {
-          currentPresentation.currentSlideIndex = newIndex;
-          const currentSlide = slides[newIndex];
-          
-          // Handle poll auto-activation
-          if (currentSlide.type === 'poll' && currentSlide.poll) {
-            // First, stop all currently active polls
-            const activePolls = Array.from(polls.values()).filter(p => p.active);
-            activePolls.forEach(activePoll => {
-              activePoll.active = false;
-              io.emit('poll-stopped', activePoll);
-            });
-            
-            const pollId = currentSlide.poll.id || `slide-${newIndex}`;
-            
-            // Check if this poll already exists, if so reactivate it, otherwise create new
-            let poll = polls.get(pollId);
-            if (poll) {
-              poll.active = true;
-            } else {
-              poll = {
-                id: pollId,
-                question: currentSlide.poll.question,
-                options: currentSlide.poll.options.map((option, index) => ({
-                  id: index,
-                  text: option,
-                  votes: 0
-                })),
-                active: true,
-                totalVotes: 0,
-                slideIndex: newIndex
-              };
-              polls.set(pollId, poll);
-            }
-            
-            io.emit('poll-started', poll);
-          }
-          
-          // Handle results slide - stop associated poll
-          if (currentSlide.type === 'results' && currentSlide.resultsFor) {
-            const poll = polls.get(currentSlide.resultsFor);
-            if (poll && poll.active) {
-              poll.active = false;
-              io.emit('poll-stopped', poll);
-            }
-          }
-          
-          // Broadcast slide change
-          io.emit('slide-changed', {
-            slideIndex: newIndex,
-            currentSlide,
-            presentation: currentPresentation
-          });
-        }
+        io.emit('poll-started', poll);
+        console.log('Poll started:', id);
         
       } catch (error) {
-        console.error('Error in navigate-slide handler:', error);
-        socket.emit('navigation-error', { message: 'Failed to navigate slide' });
+        console.error('Error starting poll:', error);
+        socket.emit('poll-error', { message: 'Failed to start poll' });
+      }
+    });
+
+    // Handle poll stop (triggered by presenter)
+    socket.on('stop-poll', (data: { pollId: string }) => {
+      try {
+        const poll = polls.get(data.pollId);
+        if (poll && poll.active) {
+          poll.active = false;
+          io.emit('poll-stopped', poll);
+          console.log('Poll stopped:', data.pollId);
+        }
+      } catch (error) {
+        console.error('Error stopping poll:', error);
+        socket.emit('poll-error', { message: 'Failed to stop poll' });
       }
     });
     

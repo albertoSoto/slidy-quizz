@@ -122,11 +122,11 @@ Results for poll: **${resultsFor}**
     try {
       // Replace QR code placeholders
       let content = slide.content;
-      const baseUrl = NgrokService.getUrl() || process.env.NGROK_URL || 'http://localhost:3000';
       const pollId = slide.poll?.id || `slide-${slide.id}`;
       
-      // Replace {{AUTO_POLL_QR}} placeholder with absolute URL to QR code
-      const qrImageUrl = `${baseUrl}/api/qr/${pollId}`;
+      // Use localhost with current port for QR image URL to avoid ngrok browser wall
+      const port = process.env.PORT || '3000';
+      const qrImageUrl = `http://localhost:${port}/api/qr/${pollId}`;
       content = content.replace(/\{\{AUTO_POLL_QR\}\}/g, `![QR Code for ${pollId}](${qrImageUrl})`);
       
       // Convert markdown to HTML

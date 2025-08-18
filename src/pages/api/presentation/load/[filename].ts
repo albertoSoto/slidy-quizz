@@ -5,15 +5,22 @@ import { PresentationService } from '@/lib/presentation';
 import { currentPresentation } from '@/lib/socketio';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method !== 'GET') {
+  if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
   try {
     const { filename } = req.query;
+    const { password } = req.body;
     
     if (!filename || typeof filename !== 'string') {
       return res.status(400).json({ error: 'Invalid filename' });
+    }
+
+    // Simple password check (in production, use proper authentication)
+    const PRESENTER_PASSWORD = process.env.PRESENTER_PASSWORD || 'presenter123';
+    if (!password || password !== PRESENTER_PASSWORD) {
+      return res.status(401).json({ error: 'Invalid password' });
     }
 
     // Construct path to polls directory
