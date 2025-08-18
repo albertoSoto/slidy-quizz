@@ -1,7 +1,8 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { PresentationService } from '@/lib/presentation';
+import { SocketIONextApiResponse } from '@/lib/socketio';
 
-export default function handler(req: NextApiRequest, res: NextApiResponse) {
+export default function handler(req: NextApiRequest, res: SocketIONextApiResponse) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -17,6 +18,12 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     
     if (!result.success) {
       return res.status(400).json({ error: result.error });
+    }
+
+    // If Socket.IO is available, the navigation should have been handled there
+    // This HTTP endpoint is mainly for backup/reliability
+    if (res.socket.server.io) {
+      console.log('Navigation completed via Socket.IO integration');
     }
 
     return res.status(200).json({

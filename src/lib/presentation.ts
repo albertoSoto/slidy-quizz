@@ -14,58 +14,21 @@ export class PresentationService {
       const slides: PresentationSlide[] = [];
       let globalTitle: string | undefined;
 
-      // Split content by slide separators (---) on their own lines
-      const parts = content.split(/^---\s*$/gm);
+      // The file format is: ---\nYAML\n---\nMarkdown\n---\nYAML\n---\nMarkdown...
+      // So we need a different approach to parse this
       
-      for (let i = 0; i < parts.length; i++) {
-        let part = parts[i].trim();
-        if (!part) continue;
-
-        let yamlContent = '';
-        let markdownContent = '';
+      // First, split on all --- separators
+      const allParts = content.split(/^---\s*$/gm);
+      
+      // Process pairs: YAML part followed by markdown part
+      for (let i = 1; i < allParts.length; i += 2) {
+        const yamlPart = allParts[i];
+        const markdownPart = allParts[i + 1] || '';
         
-        const lines = part.split('\n');
+        if (!yamlPart || !yamlPart.trim()) continue;
         
-        // Check if we have YAML frontmatter (lines before another --- or end of content)
-        let yamlEndIndex = -1;
-        let hasYaml = false;
-        
-        // Look for patterns that suggest YAML content (key: value pairs)
-        for (let j = 0; j < Math.min(lines.length, 10); j++) {
-          const line = lines[j].trim();
-          if (line.includes(':') && !line.startsWith('#')) {
-            hasYaml = true;
-            break;
-          }
-        }
-        
-        if (hasYaml) {
-          // Find the end of YAML content
-          for (let j = 0; j < lines.length; j++) {
-            const line = lines[j].trim();
-            if (line === '---') {
-              yamlEndIndex = j;
-              break;
-            }
-            // If we hit a markdown header or other markdown content, stop
-            if (line.startsWith('#') || line.startsWith('!') || line.startsWith('[')) {
-              yamlEndIndex = j;
-              break;
-            }
-          }
-          
-          if (yamlEndIndex > 0) {
-            yamlContent = lines.slice(0, yamlEndIndex).join('\n').trim();
-            markdownContent = lines.slice(yamlEndIndex + 1).join('\n').trim();
-          } else {
-            // Assume all YAML if no clear end
-            yamlContent = part;
-            markdownContent = '';
-          }
-        } else {
-          // No YAML, all markdown
-          markdownContent = part;
-        }
+        const yamlContent = yamlPart.trim();
+        const markdownContent = markdownPart.trim();
 
         // Parse YAML frontmatter
         let frontmatter: any = {};
@@ -159,10 +122,12 @@ Results for poll: **${resultsFor}**
     try {
       // Replace QR code placeholders
       let content = slide.content;
-      const ngrokUrl = NgrokService.getUrl() || 'http://localhost:3000';
+      const baseUrl = NgrokService.getUrl() || process.env.NGROK_URL || 'http://localhost:3000';
+      const pollId = slide.poll?.id || `slide-${slide.id}`;
       
-      // Replace {{AUTO_POLL_QR}} placeholder
-      content = content.replace(/\{\{AUTO_POLL_QR\}\}/g, `![QR Code](${ngrokUrl}/api/qr/${slide.poll?.id || `slide-${slide.id}`})`);
+      // Replace {{AUTO_POLL_QR}} placeholder with absolute URL to QR code
+      const qrImageUrl = `${baseUrl}/api/qr/${pollId}`;
+      content = content.replace(/\{\{AUTO_POLL_QR\}\}/g, `![QR Code for ${pollId}](${qrImageUrl})`);
       
       // Convert markdown to HTML
       const html = await marked(content);

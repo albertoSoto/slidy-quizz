@@ -1,5 +1,5 @@
 import { NextApiRequest, NextApiResponse } from 'next';
-import { PollingService } from '@/lib/polling';
+import { polls } from '@/lib/socketio';
 
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
@@ -13,18 +13,33 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(400).json({ error: 'Missing pollId or optionId' });
     }
     
-    const result = PollingService.vote(
-      pollId as string, 
-      parseInt(optionId as string, 10)
-    );
+    const poll = polls.get(pollId as string);
     
-    if (!result.success) {
-      return res.status(400).json({ error: result.error });
+    if (!poll) {
+      return res.status(404).json({ error: 'Poll not found' });
+    }
+    
+    if (!poll.active) {
+      return res.status(400).json({ error: 'Poll is not active' });
+    }
+    
+    const option = poll.options.find(opt => opt.id === parseInt(optionId as string, 10));
+    if (!option) {
+      return res.status(400).json({ error: 'Invalid option' });
+    }
+    
+    // Record the vote
+    option.votes++;
+    poll.totalVotes++;
+    
+    // Broadcast the update via Socket.IO if available
+    if (res.socket.server.io) {
+      res.socket.server.io.emit('vote-update', poll);
     }
     
     return res.status(200).json({ 
       success: true, 
-      poll: result.poll,
+      poll: poll,
       message: 'Vote recorded successfully'
     });
     

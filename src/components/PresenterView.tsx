@@ -11,11 +11,34 @@ export default function PresenterView() {
   const [selectedFile, setSelectedFile] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [renderedSlideHtml, setRenderedSlideHtml] = useState<string>('');
+  const [ngrokStatus, setNgrokStatus] = useState<{
+    isRunning: boolean;
+    url: string | null;
+    hasAuthToken: boolean;
+  }>({ isRunning: false, url: null, hasAuthToken: false });
 
   useEffect(() => {
     // Fetch available presentations
     fetchPresentations();
+    // Check ngrok status
+    checkNgrokStatus();
   }, []);
+
+  const checkNgrokStatus = async () => {
+    try {
+      const response = await fetch('/api/ngrok-status');
+      if (response.ok) {
+        const data = await response.json();
+        setNgrokStatus({
+          isRunning: data.isRunning,
+          url: data.url,
+          hasAuthToken: data.hasAuthToken
+        });
+      }
+    } catch (error) {
+      console.error('Error checking ngrok status:', error);
+    }
+  };
 
   useEffect(() => {
     // Render current slide when it changes
@@ -34,7 +57,8 @@ export default function PresenterView() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          slideIndex: presentation.currentSlideIndex
+          slideIndex: presentation.currentSlideIndex,
+          slide: currentSlide
         })
       });
 
@@ -92,18 +116,27 @@ export default function PresenterView() {
 
   const handleNavigation = async (direction: 'next' | 'previous') => {
     try {
+      // Primary navigation via Socket.IO
       navigateSlide(direction);
       
-      // Also send HTTP request for reliability
-      const response = await fetch(`/api/presentation/navigate/${direction}`, {
-        method: 'POST',
-      });
+      // Note: The Socket.IO navigation should handle everything including poll activation/deactivation
+      // HTTP endpoint is kept as backup but not called to avoid conflicts
       
-      if (!response.ok) {
-        console.error('Navigation failed via HTTP');
-      }
     } catch (error) {
       console.error('Error navigating:', error);
+      
+      // Fallback to HTTP API only if Socket.IO fails
+      try {
+        const response = await fetch(`/api/presentation/navigate/${direction}`, {
+          method: 'POST',
+        });
+        
+        if (!response.ok) {
+          console.error('Navigation failed via HTTP fallback');
+        }
+      } catch (httpError) {
+        console.error('HTTP navigation fallback also failed:', httpError);
+      }
     }
   };
 
@@ -122,11 +155,30 @@ export default function PresenterView() {
                     {isConnected ? 'Connected' : 'Disconnected'}
                   </span>
                 </div>
+                <div className="flex items-center gap-2">
+                  <div className={`w-2 h-2 rounded-full ${ngrokStatus.isRunning ? 'bg-green-400' : 'bg-yellow-400'}`}></div>
+                  <span className="text-sm">
+                    {ngrokStatus.isRunning ? 'Public Access' : 'Local Only'}
+                  </span>
+                </div>
                 <span className="text-sm text-gray-500">
                   {connectedClients} viewers
                 </span>
               </div>
             </div>
+
+            {/* Voting Access Info */}
+            {ngrokStatus.url && (
+              <div className="mb-6 p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
+                <h3 className="font-medium text-blue-900 dark:text-blue-100 mb-2">Voting Access</h3>
+                <p className="text-sm text-blue-700 dark:text-blue-300 mb-2">
+                  Share this URL for voting: <span className="font-mono bg-white dark:bg-gray-800 px-2 py-1 rounded">{ngrokStatus.url}</span>
+                </p>
+                <p className="text-xs text-blue-600 dark:text-blue-400">
+                  QR codes will automatically use this public URL when polls are active.
+                </p>
+              </div>
+            )}
 
             {/* Presentation Loader */}
             <div className="mb-6">
@@ -226,6 +278,9 @@ export default function PresenterView() {
                     <div className="font-medium mb-2">{poll.question}</div>
                     <div className="text-sm text-gray-600 dark:text-gray-300 mb-3">
                       {poll.totalVotes} total votes
+                    </div>
+                    <div className="text-xs text-gray-500 mb-3">
+                      QR Code: {ngrokStatus.url || 'http://localhost:3000'}/api/qr/{poll.id}
                     </div>
                     
                     <div className="space-y-2">

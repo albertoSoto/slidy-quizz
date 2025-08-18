@@ -4,7 +4,7 @@ import { NgrokService } from './ngrok';
 export class QRService {
   static async generateQR(pollId: string, format: 'svg' | 'png' | 'dataURL' = 'png'): Promise<string | Buffer> {
     try {
-      const baseUrl = NgrokService.getUrl() || 'http://localhost:3000';
+      const baseUrl = NgrokService.getUrl() || process.env.NGROK_URL || 'http://localhost:3000';
       const voteUrl = `${baseUrl}?poll=${pollId}`;
       
       const options = {
@@ -47,7 +47,7 @@ export class QRService {
   }
 
   static getVoteUrl(pollId: string): string {
-    const baseUrl = NgrokService.getUrl() || 'http://localhost:3000';
+    const baseUrl = NgrokService.getUrl() || process.env.NGROK_URL || 'http://localhost:3000';
     return `${baseUrl}?poll=${pollId}`;
   }
 }

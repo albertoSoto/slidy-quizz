@@ -175,21 +175,35 @@ export const initSocketIO = (res: SocketIONextApiResponse): SocketIOServer => {
           
           // Handle poll auto-activation
           if (currentSlide.type === 'poll' && currentSlide.poll) {
-            const pollId = currentSlide.poll.id || `slide-${newIndex}`;
-            const poll: Poll = {
-              id: pollId,
-              question: currentSlide.poll.question,
-              options: currentSlide.poll.options.map((option, index) => ({
-                id: index,
-                text: option,
-                votes: 0
-              })),
-              active: true,
-              totalVotes: 0,
-              slideIndex: newIndex
-            };
+            // First, stop all currently active polls
+            const activePolls = Array.from(polls.values()).filter(p => p.active);
+            activePolls.forEach(activePoll => {
+              activePoll.active = false;
+              io.emit('poll-stopped', activePoll);
+            });
             
-            polls.set(pollId, poll);
+            const pollId = currentSlide.poll.id || `slide-${newIndex}`;
+            
+            // Check if this poll already exists, if so reactivate it, otherwise create new
+            let poll = polls.get(pollId);
+            if (poll) {
+              poll.active = true;
+            } else {
+              poll = {
+                id: pollId,
+                question: currentSlide.poll.question,
+                options: currentSlide.poll.options.map((option, index) => ({
+                  id: index,
+                  text: option,
+                  votes: 0
+                })),
+                active: true,
+                totalVotes: 0,
+                slideIndex: newIndex
+              };
+              polls.set(pollId, poll);
+            }
+            
             io.emit('poll-started', poll);
           }
           

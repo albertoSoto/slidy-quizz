@@ -8,23 +8,29 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const { slideIndex } = req.body;
+    const { slideIndex, slide } = req.body;
     
-    if (!currentPresentation || !currentPresentation.slides) {
-      return res.status(400).json({ error: 'No presentation loaded' });
+    let slideToRender = slide;
+    
+    // If slide is provided directly, use it; otherwise get from current presentation
+    if (!slideToRender) {
+      if (!currentPresentation || !currentPresentation.slides) {
+        return res.status(400).json({ error: 'No presentation loaded and no slide provided' });
+      }
+
+      if (slideIndex < 0 || slideIndex >= currentPresentation.slides.length) {
+        return res.status(400).json({ error: 'Invalid slide index' });
+      }
+
+      slideToRender = currentPresentation.slides[slideIndex];
     }
 
-    if (slideIndex < 0 || slideIndex >= currentPresentation.slides.length) {
-      return res.status(400).json({ error: 'Invalid slide index' });
-    }
-
-    const slide = currentPresentation.slides[slideIndex];
-    const renderedHtml = await PresentationService.renderSlideToHtml(slide);
+    const renderedHtml = await PresentationService.renderSlideToHtml(slideToRender);
 
     return res.status(200).json({
       success: true,
       renderedHtml,
-      slide
+      slide: slideToRender
     });
 
   } catch (error) {
