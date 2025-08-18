@@ -141,21 +141,30 @@ Results for poll: **${resultsFor}**
 
 `;
 
-      if (totalVotes === 0) {
-        resultsMarkdown += "*No votes received yet.*";
-      } else {
-        // Sort options by vote count (highest first)
+      // Always show the chart, even with zero votes
+      {
+        if (totalVotes === 0) {
+          resultsMarkdown += "*Waiting for votes... All options shown below:*\n\n";
+        }
+        
+        // Sort options by vote count (highest first), but keep all options
         const sortedOptions = [...poll.options].sort((a, b) => b.votes - a.votes);
         
         // Add HTML chart
-        resultsMarkdown += `
-<div style="max-width: 800px; margin: 20px auto; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-`;
+        resultsMarkdown += `<div style="max-width: 800px; margin: 20px auto; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">`;
         
         sortedOptions.forEach((option, index) => {
           const percentage = totalVotes > 0 ? Math.round((option.votes / totalVotes) * 100) : 0;
-          const isWinner = index === 0 && option.votes > 0;
-          const emoji = isWinner ? "🥇" : index === 1 ? "🥈" : index === 2 ? "🥉" : "📊";
+          const hasVotes = option.votes > 0;
+          const isWinner = index === 0 && hasVotes;
+          
+          // Assign emojis based on ranking, but show different emoji for zero votes
+          let emoji;
+          if (!hasVotes) {
+            emoji = "📊"; // Generic chart emoji for options with no votes
+          } else {
+            emoji = isWinner ? "🥇" : index === 1 ? "🥈" : index === 2 ? "🥉" : "📊";
+          }
           
           // Color scheme for bars
           const colors = [
@@ -168,32 +177,13 @@ Results for poll: **${resultsFor}**
             '#84CC16', // Lime
             '#F97316'  // Orange
           ];
-          const barColor = colors[index % colors.length];
           
-          resultsMarkdown += `
-  <div style="margin-bottom: 16px;">
-    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
-      <span style="font-weight: 600; font-size: 16px;">${emoji} ${option.text}</span>
-      <span style="font-weight: 500; color: #6B7280;">${option.votes} votes (${percentage}%)</span>
-    </div>
-    <div style="background-color: #F3F4F6; border-radius: 8px; height: 24px; overflow: hidden;">
-      <div style="
-        background-color: ${barColor};
-        height: 100%;
-        width: ${percentage}%;
-        border-radius: 6px;
-        transition: width 0.3s ease;
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        padding-right: 8px;
-        min-width: ${percentage > 0 ? 'max(20px, ' + percentage + '%)' : '0'};
-      ">
-        ${percentage > 15 ? `<span style="color: white; font-weight: 600; font-size: 14px;">${percentage}%</span>` : ''}
-      </div>
-    </div>
-  </div>
-`;
+          // Use gray color for options with no votes, otherwise use ranking colors
+          const barColor = hasVotes ? colors[index % colors.length] : '#D1D5DB';
+          
+          // Build the bar HTML as a single line to avoid markdown parsing issues
+          const barHtml = `<div style="margin-bottom: 16px;"><div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;"><span style="font-weight: 600; font-size: 16px;">${emoji} ${option.text}</span><span style="font-weight: 500; color: #6B7280;">${option.votes} votes (${percentage}%)</span></div><div style="background-color: #F3F4F6; border-radius: 8px; height: 24px; overflow: hidden;"><div style="background-color: ${barColor}; height: 100%; width: ${percentage}%; border-radius: 6px; transition: width 0.3s ease; display: flex; align-items: center; justify-content: flex-end; padding-right: 8px; min-width: ${percentage > 0 ? 'max(20px, ' + percentage + '%)' : '0'}; ${!hasVotes ? 'opacity: 0.6;' : ''}">${percentage > 15 ? `<span style="color: ${hasVotes ? 'white' : '#9CA3AF'}; font-weight: 600; font-size: 14px;">${percentage}%</span>` : ''}</div></div></div>`;
+          resultsMarkdown += barHtml;
         });
         
         resultsMarkdown += `
