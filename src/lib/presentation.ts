@@ -107,6 +107,122 @@ Results for poll: **${resultsFor}**
 *Results will be displayed here in real-time during the presentation.*`;
   }
 
+  private static async generateResultsContentWithData(pollId: string): Promise<string> {
+    try {
+      // Fetch all poll data via API to ensure we get the most current data (including inactive polls)
+      // Add cache busting to ensure we get fresh data
+      const cacheBuster = Date.now();
+      const response = await fetch('http://localhost:' + (process.env.PORT || '3000') + `/api/poll?t=${cacheBuster}`);
+      if (!response.ok) {
+        throw new Error(`Failed to fetch poll data: ${response.status}`);
+      }
+      
+      const data = await response.json();
+      const poll = data.polls?.find((p: any) => p.id === pollId);
+      
+      if (!poll) {
+        console.log(`Poll ${pollId} not found in active polls:`, data.polls?.map((p: any) => p.id));
+        return `# Poll Results
+
+**Poll "${pollId}" not found or no votes yet.**
+
+*Poll may not have been started or received any votes.*
+
+*Available polls: ${data.polls?.map((p: any) => p.id).join(', ') || 'none'}*`;
+      }
+
+      console.log(`🎯 Generating results for poll ${pollId} with ${poll.totalVotes} votes`);
+
+      const totalVotes = poll.totalVotes || 0;
+      
+      let resultsMarkdown = `# 📊 ${poll.question || 'Poll Results'}
+
+**Total Votes:** ${totalVotes}
+
+`;
+
+      if (totalVotes === 0) {
+        resultsMarkdown += "*No votes received yet.*";
+      } else {
+        // Sort options by vote count (highest first)
+        const sortedOptions = [...poll.options].sort((a, b) => b.votes - a.votes);
+        
+        // Add HTML chart
+        resultsMarkdown += `
+<div style="max-width: 800px; margin: 20px auto; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+`;
+        
+        sortedOptions.forEach((option, index) => {
+          const percentage = totalVotes > 0 ? Math.round((option.votes / totalVotes) * 100) : 0;
+          const isWinner = index === 0 && option.votes > 0;
+          const emoji = isWinner ? "🥇" : index === 1 ? "🥈" : index === 2 ? "🥉" : "📊";
+          
+          // Color scheme for bars
+          const colors = [
+            '#3B82F6', // Blue for winner
+            '#10B981', // Green for second
+            '#F59E0B', // Yellow for third
+            '#8B5CF6', // Purple
+            '#EF4444', // Red
+            '#06B6D4', // Cyan
+            '#84CC16', // Lime
+            '#F97316'  // Orange
+          ];
+          const barColor = colors[index % colors.length];
+          
+          resultsMarkdown += `
+  <div style="margin-bottom: 16px;">
+    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+      <span style="font-weight: 600; font-size: 16px;">${emoji} ${option.text}</span>
+      <span style="font-weight: 500; color: #6B7280;">${option.votes} votes (${percentage}%)</span>
+    </div>
+    <div style="background-color: #F3F4F6; border-radius: 8px; height: 24px; overflow: hidden;">
+      <div style="
+        background-color: ${barColor};
+        height: 100%;
+        width: ${percentage}%;
+        border-radius: 6px;
+        transition: width 0.3s ease;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        padding-right: 8px;
+        min-width: ${percentage > 0 ? 'max(20px, ' + percentage + '%)' : '0'};
+      ">
+        ${percentage > 15 ? `<span style="color: white; font-weight: 600; font-size: 14px;">${percentage}%</span>` : ''}
+      </div>
+    </div>
+  </div>
+`;
+        });
+        
+        resultsMarkdown += `
+</div>
+
+**Summary:**
+`;
+        
+        // Add text summary
+        sortedOptions.forEach((option, index) => {
+          const percentage = totalVotes > 0 ? Math.round((option.votes / totalVotes) * 100) : 0;
+          const isWinner = index === 0 && option.votes > 0;
+          const emoji = isWinner ? "🥇" : index === 1 ? "🥈" : index === 2 ? "🥉" : "📊";
+          
+          resultsMarkdown += `${emoji} **${option.text}**: ${option.votes} votes (${percentage}%)\n\n`;
+        });
+      }
+
+      return resultsMarkdown;
+    } catch (error) {
+      console.error('Error generating results content with data:', error);
+      return `# Poll Results
+
+**Error loading results for poll "${pollId}"**
+
+*Please check the console for more details.*`;
+    }
+  }
+
   static async loadPresentation(filename: string, content: string): Promise<{ slides: PresentationSlide[]; title?: string }> {
     try {
       const parsed = this.parsePresentationFile(content);
@@ -133,6 +249,11 @@ Results for poll: **${resultsFor}**
       if (slide.type === 'poll' && slide.poll) {
         const pollId = slide.poll.id || `slide-${slide.id}`;
         content = this.generatePollContent(slide.poll, pollId);
+      }
+      
+      // For results slides, dynamically generate content with actual poll data
+      if (slide.type === 'results' && slide.resultsFor) {
+        content = await this.generateResultsContentWithData(slide.resultsFor);
       }
       
       // Replace any remaining QR code placeholders

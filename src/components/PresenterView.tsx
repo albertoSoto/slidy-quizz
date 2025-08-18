@@ -121,6 +121,25 @@ export default function PresenterView() {
     }
   }, [currentSlide, presentation]);
 
+  // Auto-refresh results slides every 2 seconds to show live vote updates
+  useEffect(() => {
+    let intervalId: NodeJS.Timeout;
+    
+    if (currentSlide && currentSlide.type === 'results') {
+      console.log('🔄 Setting up auto-refresh for results slide');
+      intervalId = setInterval(() => {
+        console.log('🔄 Auto-refreshing results slide');
+        renderCurrentSlide();
+      }, 2000); // Refresh every 2 seconds
+    }
+    
+    return () => {
+      if (intervalId) {
+        clearInterval(intervalId);
+      }
+    };
+  }, [currentSlide]);
+
   const renderCurrentSlide = async () => {
     if (!presentation || currentSlide === null) {
       console.log('Cannot render slide: no presentation or currentSlide');
