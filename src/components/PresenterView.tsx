@@ -1,11 +1,15 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { usePolling, useSocket } from '@/hooks/useSocket';
 
 export default function PresenterView() {
   const { activePolls } = usePolling();
   const { socket, isConnected, connectedClients } = useSocket();
+  
+  // UI State
+  const [currentStep, setCurrentStep] = useState<'password' | 'fileSelect' | 'presenting'>('password');
+  const [isFullscreen, setIsFullscreen] = useState(false);
   
   // Local presentation state (not managed by WebSocket)
   const [presentation, setPresentation] = useState<any>(null);
@@ -24,11 +28,68 @@ export default function PresenterView() {
   const [ngrokStarting, setNgrokStarting] = useState(false);
 
   useEffect(() => {
-    // Fetch available presentations
-    fetchPresentations();
-    // Check ngrok status
-    checkNgrokStatus();
-  }, []);
+    // Fetch available presentations only after password step
+    if (currentStep !== 'password') {
+      fetchPresentations();
+      // Check ngrok status
+      checkNgrokStatus();
+    }
+  }, [currentStep]);
+
+  // Keyboard navigation
+  const handleKeyPress = useCallback((event: KeyboardEvent) => {
+    if (currentStep !== 'presenting' || !presentation) return;
+    
+    switch (event.key) {
+      case 'ArrowLeft':
+        event.preventDefault();
+        handleNavigation('previous');
+        break;
+      case 'ArrowRight':
+        event.preventDefault();
+        handleNavigation('next');
+        break;
+      case 'f':
+      case 'F':
+        if (event.ctrlKey || event.metaKey) {
+          event.preventDefault();
+          toggleFullscreen();
+        }
+        break;
+      case 'Escape':
+        if (isFullscreen) {
+          event.preventDefault();
+          exitFullscreen();
+        }
+        break;
+    }
+  }, [currentStep, presentation, isFullscreen]);
+
+  useEffect(() => {
+    document.addEventListener('keydown', handleKeyPress);
+    return () => document.removeEventListener('keydown', handleKeyPress);
+  }, [handleKeyPress]);
+
+  // Fullscreen functionality
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().then(() => {
+        setIsFullscreen(true);
+      });
+    } else {
+      document.exitFullscreen().then(() => {
+        setIsFullscreen(false);
+      });
+    }
+  };
+
+  const exitFullscreen = () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().then(() => {
+        setIsFullscreen(false);
+      });
+    }
+  };
 
   useEffect(() => {
     // Listen for poll events to debug
@@ -203,9 +264,17 @@ export default function PresenterView() {
     }
   };
 
+  const handlePasswordSubmit = async () => {
+    if (!password) {
+      alert('Please enter a password');
+      return;
+    }
+    setCurrentStep('fileSelect');
+  };
+
   const loadPresentation = async () => {
-    if (!selectedFile || !password) {
-      alert('Please select a presentation and enter the password');
+    if (!selectedFile) {
+      alert('Please select a presentation');
       return;
     }
 
@@ -240,6 +309,7 @@ export default function PresenterView() {
       };
       setPresentation(loadedPresentation);
       setCurrentSlide(loadedPresentation.slides[0]);
+      setCurrentStep('presenting');
       
       // Check if the first slide is a poll slide and activate it
       const firstSlide = loadedPresentation.slides[0];
@@ -251,6 +321,7 @@ export default function PresenterView() {
     } catch (error) {
       console.error('Error loading presentation:', error);
       alert(`Failed to load presentation: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      setCurrentStep('password'); // Go back to password step on error
     } finally {
       setLoading(false);
     }
@@ -341,236 +412,278 @@ export default function PresenterView() {
     }
   };
 
+  // Password Step
+  if (currentStep === 'password') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
+        <div className="bg-white dark:bg-gray-800 p-8 rounded-xl shadow-xl w-full max-w-md">
+          <div className="text-center mb-6">
+            <h1 className="text-3xl font-bold mb-2">Presenter Access</h1>
+            <p className="text-gray-600 dark:text-gray-300">Enter password to access presentation mode</p>
+          </div>
+          
+          <div className="space-y-4">
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              onKeyPress={(e) => e.key === 'Enter' && handlePasswordSubmit()}
+              placeholder="Enter password"
+              className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-lg"
+              autoFocus
+            />
+            <button
+              onClick={handlePasswordSubmit}
+              disabled={!password}
+              className="w-full px-4 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors text-lg font-medium"
+            >
+              Continue
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // File Selection Step
+  if (currentStep === 'fileSelect') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
+        <div className="bg-white dark:bg-gray-800 p-8 rounded-xl shadow-xl w-full max-w-md">
+          <div className="text-center mb-6">
+            <h1 className="text-2xl font-bold mb-2">Select Presentation</h1>
+            <p className="text-gray-600 dark:text-gray-300">Choose a presentation file to load</p>
+          </div>
+          
+          <div className="space-y-4">
+            <select
+              value={selectedFile}
+              onChange={(e) => setSelectedFile(e.target.value)}
+              className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-lg"
+              autoFocus
+            >
+              <option value="">Choose a presentation...</option>
+              {availablePresentations.map((file) => (
+                <option key={file} value={file}>
+                  {file}
+                </option>
+              ))}
+            </select>
+            
+            <div className="flex gap-3">
+              <button
+                onClick={() => setCurrentStep('password')}
+                className="px-4 py-3 bg-gray-500 text-white rounded-lg hover:bg-gray-600 transition-colors"
+              >
+                Back
+              </button>
+              <button
+                onClick={loadPresentation}
+                disabled={!selectedFile || loading}
+                className="flex-1 px-4 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors font-medium"
+              >
+                {loading ? 'Loading...' : 'Start Presentation'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Main Presentation View
   return (
-    <div className="max-w-6xl mx-auto p-6">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Panel - Presentation Controls */}
-        <div className="lg:col-span-2">
-          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-xl p-6">
-            <div className="flex items-center justify-between mb-6">
-              <h1 className="text-2xl font-bold">Presenter View</h1>
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-2">
-                  <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-400' : 'bg-red-400'}`}></div>
-                  <span className="text-sm">
-                    {isConnected ? 'Connected' : 'Disconnected'}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className={`w-2 h-2 rounded-full ${ngrokStatus.isRunning ? 'bg-green-400' : 'bg-yellow-400'}`}></div>
-                  <span className="text-sm">
-                    {ngrokStatus.isRunning ? 'Public Access' : 'Local Only'}
-                  </span>
-                  {!ngrokStatus.isRunning && ngrokStatus.hasAuthToken && (
-                    <button
-                      onClick={startNgrok}
-                      disabled={ngrokStarting}
-                      className="ml-2 px-2 py-1 bg-blue-500 text-white text-xs rounded hover:bg-blue-600 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-                    >
-                      {ngrokStarting ? 'Starting...' : 'Start Tunnel'}
-                    </button>
-                  )}
-                </div>
-                <span className="text-sm text-gray-500">
-                  {connectedClients} viewers
-                </span>
-              </div>
+    <div className={`${isFullscreen ? 'fixed inset-0 z-50' : 'min-h-screen'} bg-gray-900 text-white flex`}>
+      {/* Main Slide Area */}
+      <div className="flex-1 flex flex-col p-2">
+        {/* Header Bar */}
+        <div className="flex items-center justify-between p-2 bg-gray-800 rounded-lg mb-2">
+          <div className="flex items-center gap-4">
+            <h1 className="text-lg font-bold">Presenter Mode</h1>
+            <span className="text-sm text-gray-300">
+              Slide {(presentation?.currentSlideIndex ?? 0) + 1} of {presentation?.slides.length ?? 0}
+            </span>
+            <span className={`px-2 py-1 rounded text-xs font-medium ${
+              currentSlide?.type === 'poll' 
+                ? 'bg-green-600 text-white'
+                : currentSlide?.type === 'results'
+                ? 'bg-blue-600 text-white'
+                : 'bg-gray-600 text-white'
+            }`}>
+              {currentSlide?.type}
+            </span>
+          </div>
+          
+          <div className="flex items-center gap-2">
+            <button
+              onClick={toggleFullscreen}
+              className="px-3 py-1 bg-gray-700 text-white rounded hover:bg-gray-600 transition-colors text-sm"
+              title="Toggle Fullscreen (Ctrl/Cmd + F)"
+            >
+              {isFullscreen ? '⛶' : '⛶'}
+            </button>
+            <div className="flex items-center gap-1">
+              <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-400' : 'bg-red-400'}`}></div>
+              <span className="text-xs">{connectedClients} viewers</span>
             </div>
-
-            {/* Voting Access Info */}
-            {ngrokStatus.url && (
-              <div className="mb-6 p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
-                <h3 className="font-medium text-blue-900 dark:text-blue-100 mb-2">Voting Access</h3>
-                <p className="text-sm text-blue-700 dark:text-blue-300 mb-2">
-                  Share this URL for voting: <span className="font-mono bg-white dark:bg-gray-800 px-2 py-1 rounded">{ngrokStatus.url}</span>
-                </p>
-                <p className="text-xs text-blue-600 dark:text-blue-400">
-                  QR codes will automatically use this public URL when polls are active.
-                </p>
-              </div>
-            )}
-
-            {/* Presentation Loader */}
-            <div className="mb-6">
-              <label className="block text-sm font-medium mb-2">
-                Select Presentation
-              </label>
-              <div className="space-y-3">
-                <select
-                  value={selectedFile}
-                  onChange={(e) => setSelectedFile(e.target.value)}
-                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
-                >
-                  <option value="">Choose a presentation...</option>
-                  {availablePresentations.map((file) => (
-                    <option key={file} value={file}>
-                      {file}
-                    </option>
-                  ))}
-                </select>
-                <div className="flex gap-3">
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter password"
-                    className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
-                  />
-                  <button
-                    onClick={loadPresentation}
-                    disabled={!selectedFile || !password || loading}
-                    className="px-6 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-                  >
-                    {loading ? 'Loading...' : 'Load'}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Current Slide Display */}
-            {currentSlide ? (
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-semibold">
-                    Slide {(presentation?.currentSlideIndex ?? 0) + 1} of {presentation?.slides.length ?? 0}
-                  </h2>
-                  <span className={`px-3 py-1 rounded-full text-sm font-medium ${
-                    currentSlide.type === 'poll' 
-                      ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
-                      : currentSlide.type === 'results'
-                      ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200'
-                      : 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200'
-                  }`}>
-                    {currentSlide.type}
-                  </span>
-                </div>
-
-                <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-6 mb-4">
-                  <h3 className="text-xl font-bold mb-4">{currentSlide.title}</h3>
-                  <div className="prose dark:prose-invert max-w-none">
-                    {renderedSlideHtml ? (
-                      <div 
-                        dangerouslySetInnerHTML={{ __html: renderedSlideHtml }}
-                        onLoad={(e) => console.log('Content loaded:', e)}
-                        onError={(e) => console.error('Content error:', e)}
-                      />
-                    ) : (
-                      <div dangerouslySetInnerHTML={{ __html: currentSlide.content.replace(/\n/g, '<br>') }} />
-                    )}
-                  </div>
-                </div>
-
-                {/* Navigation Controls */}
-                <div className="flex justify-between">
-                  <button
-                    onClick={() => handleNavigation('previous')}
-                    disabled={!presentation || presentation.currentSlideIndex === 0}
-                    className="px-6 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
-                  >
-                    ← Previous
-                  </button>
-                  <button
-                    onClick={() => handleNavigation('next')}
-                    disabled={!presentation || presentation.currentSlideIndex >= presentation.slides.length - 1}
-                    className="px-6 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
-                  >
-                    Next →
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="text-center py-12 text-gray-500">
-                <div className="text-4xl mb-4">📊</div>
-                <p>No presentation loaded</p>
-                <p className="text-sm mt-2">Select and load a presentation to get started</p>
-              </div>
-            )}
           </div>
         </div>
 
-        {/* Right Panel - Live Poll Status */}
-        <div className="space-y-6">
-          {/* Active Polls */}
-          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-xl p-6">
-            <h3 className="text-lg font-bold mb-4">Active Polls</h3>
-            
-            {activePolls.length > 0 ? (
-              <div className="space-y-4">
-                {activePolls.map((poll) => (
-                  <div key={poll.id} className="border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-                    <div className="font-medium mb-2">{poll.question}</div>
-                    <div className="text-sm text-gray-600 dark:text-gray-300 mb-3">
-                      {poll.totalVotes} total votes
-                    </div>
-                    <div className="text-xs text-gray-500 mb-3">
-                      QR Code: {ngrokStatus.url || 'http://localhost:3000'}/api/qr/{poll.id}
-                    </div>
-                    
-                    <div className="space-y-2">
-                      {poll.options.map((option) => {
-                        const percentage = poll.totalVotes > 0 
-                          ? (option.votes / poll.totalVotes) * 100 
-                          : 0;
-                        
-                        return (
-                          <div key={option.id} className="flex items-center justify-between text-sm">
-                            <span className="truncate mr-2">{option.text}</span>
-                            <div className="flex items-center gap-2 min-w-0">
-                              <div className="w-16 bg-gray-200 dark:bg-gray-700 rounded-full h-2">
-                                <div
-                                  className="bg-blue-500 h-2 rounded-full transition-all duration-500"
-                                  style={{ width: `${percentage}%` }}
-                                />
-                              </div>
-                              <span className="font-medium">{option.votes}</span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
+        {/* Main Slide Display */}
+        <div className="flex-1 bg-white rounded-lg overflow-hidden">
+          {currentSlide ? (
+            <div className="h-full flex flex-col">
+              <div className="p-4 border-b bg-gray-50">
+                <h2 className="text-2xl font-bold text-gray-900">{currentSlide.title}</h2>
               </div>
-            ) : (
-              <div className="text-center py-8 text-gray-500">
-                <div className="text-2xl mb-2">📊</div>
-                <p className="text-sm">No active polls</p>
+              <div className="flex-1 p-6 overflow-auto">
+                <div className="prose prose-lg max-w-none text-gray-900">
+                  {renderedSlideHtml ? (
+                    <div dangerouslySetInnerHTML={{ __html: renderedSlideHtml }} />
+                  ) : (
+                    <div dangerouslySetInnerHTML={{ __html: currentSlide.content.replace(/\n/g, '<br>') }} />
+                  )}
+                </div>
               </div>
-            )}
-          </div>
-
-          {/* Slide Overview */}
-          {presentation && (
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-xl p-6">
-              <h3 className="text-lg font-bold mb-4">Slides Overview</h3>
-              
-              <div className="space-y-2 max-h-96 overflow-y-auto">
-                {presentation.slides.map((slide, index) => (
-                  <div
-                    key={slide.id}
-                    className={`p-3 rounded-lg border cursor-pointer transition-colors ${
-                      index === presentation.currentSlideIndex
-                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                        : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium text-sm">{slide.title}</span>
-                      <span className={`px-2 py-1 rounded text-xs ${
-                        slide.type === 'poll' 
-                          ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
-                          : slide.type === 'results'
-                          ? 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300'
-                          : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'
-                      }`}>
-                        {slide.type}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+            </div>
+          ) : (
+            <div className="h-full flex items-center justify-center text-gray-500">
+              <div className="text-center">
+                <div className="text-6xl mb-4">📊</div>
+                <p className="text-xl">No slide loaded</p>
               </div>
             </div>
           )}
+        </div>
+
+        {/* Navigation Controls */}
+        <div className="flex items-center justify-between p-2 bg-gray-800 rounded-lg mt-2">
+          <button
+            onClick={() => handleNavigation('previous')}
+            disabled={!presentation || presentation.currentSlideIndex === 0}
+            className="px-4 py-2 bg-gray-700 text-white rounded hover:bg-gray-600 disabled:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            ← Previous
+          </button>
+          
+          <div className="text-sm text-gray-300">
+            Use ← → arrow keys to navigate • Ctrl/Cmd + F for fullscreen • Esc to exit fullscreen
+          </div>
+          
+          <button
+            onClick={() => handleNavigation('next')}
+            disabled={!presentation || presentation.currentSlideIndex >= presentation.slides.length - 1}
+            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-500 disabled:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            Next →
+          </button>
+        </div>
+      </div>
+
+      {/* Right Sidebar */}
+      <div className="w-80 bg-gray-800 p-2 flex flex-col gap-2 overflow-y-auto">
+        {/* Connection Status */}
+        <div className="bg-gray-700 rounded-lg p-3">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-sm font-medium">Status</span>
+            <div className="flex items-center gap-2">
+              <div className={`w-2 h-2 rounded-full ${ngrokStatus.isRunning ? 'bg-green-400' : 'bg-yellow-400'}`}></div>
+              <span className="text-xs">{ngrokStatus.isRunning ? 'Public' : 'Local'}</span>
+              {!ngrokStatus.isRunning && ngrokStatus.hasAuthToken && (
+                <button
+                  onClick={startNgrok}
+                  disabled={ngrokStarting}
+                  className="px-2 py-1 bg-blue-600 text-white text-xs rounded hover:bg-blue-500 disabled:bg-gray-500 transition-colors"
+                >
+                  {ngrokStarting ? 'Starting...' : 'Start'}
+                </button>
+              )}
+            </div>
+          </div>
+          {ngrokStatus.url && (
+            <div className="text-xs text-gray-300 break-all">
+              Voting: {ngrokStatus.url}
+            </div>
+          )}
+        </div>
+
+        {/* QR Code for Current Poll */}
+        {currentSlide?.type === 'poll' && currentSlide.poll && ngrokStatus.url && (
+          <div className="bg-gray-700 rounded-lg p-3">
+            <h3 className="text-sm font-medium mb-2">QR Code</h3>
+            <div className="text-center">
+              <img 
+                src={`http://localhost:${process.env.PORT || '3000'}/api/qr/${currentSlide.poll.id}?url=${Buffer.from(ngrokStatus.url).toString('base64')}`}
+                alt={`QR Code for ${currentSlide.poll.id}`}
+                className="w-32 h-32 mx-auto bg-white rounded"
+              />
+              <p className="text-xs text-gray-300 mt-1">{currentSlide.poll.question}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Active Polls */}
+        <div className="bg-gray-700 rounded-lg p-3 flex-1">
+          <h3 className="text-sm font-medium mb-2">Active Polls</h3>
+          {activePolls.length > 0 ? (
+            <div className="space-y-2">
+              {activePolls.map((poll) => (
+                <div key={poll.id} className="bg-gray-600 rounded p-2">
+                  <div className="text-xs font-medium mb-1 truncate">{poll.question}</div>
+                  <div className="text-xs text-gray-300 mb-2">{poll.totalVotes} votes</div>
+                  <div className="space-y-1">
+                    {poll.options.slice(0, 3).map((option) => {
+                      const percentage = poll.totalVotes > 0 ? (option.votes / poll.totalVotes) * 100 : 0;
+                      return (
+                        <div key={option.id} className="flex items-center gap-1 text-xs">
+                          <div className="w-8 bg-gray-500 rounded-full h-1">
+                            <div className="bg-blue-400 h-1 rounded-full" style={{ width: `${percentage}%` }} />
+                          </div>
+                          <span className="flex-1 truncate">{option.text}</span>
+                          <span className="text-gray-300">{option.votes}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-xs text-gray-400 text-center py-4">No active polls</div>
+          )}
+        </div>
+
+        {/* Slide Overview */}
+        <div className="bg-gray-700 rounded-lg p-3 max-h-64 overflow-y-auto">
+          <h3 className="text-sm font-medium mb-2">Slides</h3>
+          <div className="space-y-1">
+            {presentation?.slides.map((slide, index) => (
+              <div
+                key={slide.id}
+                className={`p-2 rounded text-xs cursor-pointer transition-colors ${
+                  index === presentation.currentSlideIndex
+                    ? 'bg-blue-600'
+                    : 'bg-gray-600 hover:bg-gray-500'
+                }`}
+                onClick={() => {
+                  // Quick slide navigation
+                  const updatedPresentation = { ...presentation, currentSlideIndex: index };
+                  setPresentation(updatedPresentation);
+                  setCurrentSlide(slide);
+                  handleSlideChange(slide, index);
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="truncate">{index + 1}. {slide.title}</span>
+                  <span className={`px-1 rounded text-xs ${
+                    slide.type === 'poll' ? 'bg-green-500' : slide.type === 'results' ? 'bg-blue-500' : 'bg-gray-500'
+                  }`}>
+                    {slide.type[0].toUpperCase()}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>

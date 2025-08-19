@@ -81,22 +81,16 @@ export class PresentationService {
     
     console.log(`🎯 Generating poll content for ${pollId} with ngrok URL: ${ngrokUrl}`);
     
-    // Use localhost for QR image URL to avoid ngrok browser wall
-    // Include ngrok URL as base64 parameter so cache serves different images for different ngrok URLs
-    const port = process.env.PORT || '3000';
-    const ngrokUrlBase64 = Buffer.from(ngrokUrl).toString('base64');
-    const qrImageUrl = `http://localhost:${port}/api/qr/${pollId}?url=${ngrokUrlBase64}`;
-    
     return `# ${poll.question}
 
-Vote using your mobile device:
+**Vote using your mobile device!**
 
-![QR Code](${qrImageUrl})
+Scan the QR code in the presenter sidebar or visit: ${ngrokUrl}
 
 **Options:**
 ${poll.options.map((option: string, index: number) => `${index + 1}. ${option}`).join('\n')}
 
-Vote at: ${ngrokUrl}`;
+*QR code and live results are available in the presenter view.*`;
   }
 
   private static generateResultsContent(resultsFor: string): string {
@@ -186,8 +180,7 @@ Results for poll: **${resultsFor}**
           resultsMarkdown += barHtml;
         });
         
-        resultsMarkdown += `
-</div>
+        resultsMarkdown += `</div>
 
 **Summary:**
 `;
