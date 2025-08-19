@@ -31,7 +31,7 @@ export const ActivePolls: React.FC = () => {
                 background: #6B7280;
               }
             `}</style>
-            {activePolls.map((poll) => (
+            {(activePolls as Array<{id: string; question: string; totalVotes: number; options: Array<{id: string; text: string; votes: number}>}>).map((poll) => (
               <div key={poll.id} className="bg-gray-600 rounded p-2">
                 <div className="text-xs font-medium mb-1 truncate">{poll.question}</div>
                 <div className="text-xs text-gray-300 mb-2">{poll.totalVotes} votes</div>

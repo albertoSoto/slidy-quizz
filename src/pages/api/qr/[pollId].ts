@@ -21,17 +21,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // Check if a specific URL is provided via query parameter
-    let baseUrl: string | undefined;
+    let baseUrl: string | undefined = undefined;
     if (req.query.url && typeof req.query.url === 'string') {
       try {
         baseUrl = Buffer.from(req.query.url, 'base64').toString('utf8');
         console.log(`🎯 Using provided base URL for QR: ${baseUrl}`);
       } catch (error) {
         console.error('Failed to decode base64 URL parameter:', error);
+        baseUrl = undefined; // Explicitly reset to undefined on error
       }
     }
     
-    const qrResult = await QRService.generateQR(pollId, format as 'png' | 'svg' | 'dataURL', baseUrl);
+    const formatType = format as 'png' | 'svg' | 'dataURL';
+    const qrResult = await QRService.generateQR(pollId, formatType, baseUrl || undefined);
 
     switch (format) {
       case 'png':

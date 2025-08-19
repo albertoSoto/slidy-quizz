@@ -12,12 +12,6 @@ export default function PollResults({ pollId, poll: initialPoll }: PollResultsPr
   const [poll, setPoll] = useState<Poll | null>(initialPoll || null);
   const [loading, setLoading] = useState(!initialPoll);
 
-  useEffect(() => {
-    if (!initialPoll) {
-      fetchPollResults();
-    }
-  }, [pollId, initialPoll, fetchPollResults]);
-
   const fetchPollResults = useCallback(async () => {
     try {
       setLoading(true);
@@ -33,6 +27,12 @@ export default function PollResults({ pollId, poll: initialPoll }: PollResultsPr
       setLoading(false);
     }
   }, [pollId]);
+
+  useEffect(() => {
+    if (!initialPoll) {
+      fetchPollResults();
+    }
+  }, [pollId, initialPoll, fetchPollResults]);
 
   if (loading) {
     return (

@@ -44,11 +44,11 @@ export class PresentationService {
         // Create slide object
         const slide: PresentationSlide = {
           id: slides.length,
-          title: frontmatter.title || `Slide ${slides.length + 1}`,
-          type: frontmatter.type || 'content',
+          title: (frontmatter.title as string) || `Slide ${slides.length + 1}`,
+          type: (frontmatter.type as PresentationSlide['type']) || 'content',
           content: markdownContent,
-          poll: frontmatter.poll,
-          resultsFor: frontmatter.resultsFor
+          poll: frontmatter.poll as PresentationSlide['poll'],
+          resultsFor: frontmatter.resultsFor as string | undefined
         };
 
         // Handle auto-generated poll content
@@ -65,7 +65,7 @@ export class PresentationService {
 
         // Extract global title from first slide if available
         if (i === 0 && frontmatter.title && !globalTitle) {
-          globalTitle = frontmatter.title;
+          globalTitle = frontmatter.title as string;
         }
       }
 

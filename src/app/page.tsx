@@ -8,7 +8,7 @@ import { Poll } from '@/lib/socketio';
 
 export default function Home() {
   const searchParams = useSearchParams();
-  const pollId = searchParams.get('poll');
+  const pollId = searchParams?.get('poll');
   const [poll, setPoll] = useState<Poll | null>(null);
   const [showResults, setShowResults] = useState(false);
 

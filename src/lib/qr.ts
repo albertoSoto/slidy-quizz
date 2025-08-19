@@ -2,7 +2,11 @@ import QRCode from 'qrcode';
 import { NgrokService } from './ngrok';
 
 export class QRService {
-  static async generateQR(pollId: string, format: 'svg' | 'png' | 'dataURL' = 'png', providedBaseUrl?: string): Promise<string | Buffer> {
+  static async generateQR(
+    pollId: string, 
+    format: 'svg' | 'png' | 'dataURL' = 'png', 
+    providedBaseUrl?: string
+  ): Promise<string | Buffer> {
     try {
       const baseUrl = providedBaseUrl || NgrokService.getUrl() || process.env.NGROK_URL || 'http://localhost:3000';
       

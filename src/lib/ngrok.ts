@@ -1,7 +1,7 @@
 import ngrok from '@ngrok/ngrok';
 
 let ngrokUrl: string | null = null;
-let ngrokListener: unknown = null;
+let ngrokListener: { url(): string | null; close(): Promise<void> } | null = null;
 let isStarting: boolean = false;
 
 export class NgrokService {
@@ -59,7 +59,7 @@ export class NgrokService {
           region: process.env.NGROK_REGION || 'us',
         });
 
-        ngrokUrl = ngrokListener.url();
+        ngrokUrl = ngrokListener.url() || null;
         console.log(`ngrok tunnel established: ${ngrokUrl}`);
         
         // Set environment variable for other parts of the app

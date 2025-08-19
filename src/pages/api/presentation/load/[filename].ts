@@ -43,8 +43,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const parsed = await PresentationService.loadPresentation(filename, content);
 
     // Broadcast to all connected clients via Socket.IO
-    if (res.socket.server.io) {
-      res.socket.server.io.emit('presentation-loaded', {
+    const socketRes = res as unknown as { socket?: { server?: { io?: { emit: (event: string, data: unknown) => void } } } };
+    if (socketRes.socket?.server?.io) {
+      socketRes.socket.server.io.emit('presentation-loaded', {
         slides: parsed.slides,
         currentSlideIndex: 0,
         filename: filename

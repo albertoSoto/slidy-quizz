@@ -547,10 +547,14 @@ export const PresenterProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen().then(() => {
         setIsFullscreen(true);
+      }).catch((error) => {
+        console.error('Error entering fullscreen:', error);
       });
     } else {
       document.exitFullscreen().then(() => {
         setIsFullscreen(false);
+      }).catch((error) => {
+        console.error('Error exiting fullscreen:', error);
       });
     }
   };
@@ -559,6 +563,8 @@ export const PresenterProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (document.fullscreenElement) {
       document.exitFullscreen().then(() => {
         setIsFullscreen(false);
+      }).catch((error) => {
+        console.error('Error exiting fullscreen:', error);
       });
     }
   };

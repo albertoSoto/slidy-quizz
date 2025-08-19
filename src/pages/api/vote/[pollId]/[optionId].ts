@@ -33,8 +33,9 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     poll.totalVotes++;
     
     // Broadcast the update via Socket.IO if available
-    if (res.socket.server.io) {
-      res.socket.server.io.emit('vote-update', poll);
+    const socketRes = res as unknown as { socket?: { server?: { io?: { emit: (event: string, data: unknown) => void } } } };
+    if (socketRes.socket?.server?.io) {
+      socketRes.socket.server.io.emit('vote-update', poll);
     }
     
     return res.status(200).json({ 
