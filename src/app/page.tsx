@@ -1,7 +1,7 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import PollInterface from '@/components/PollInterface';
 import PollResults from '@/components/PollResults';
 import { Poll } from '@/lib/socketio';
@@ -12,24 +12,7 @@ export default function Home() {
   const [poll, setPoll] = useState<Poll | null>(null);
   const [showResults, setShowResults] = useState(false);
 
-  useEffect(() => {
-    if (pollId) {
-      fetchPollData();
-    }
-  }, [pollId]);
-
-  // Add ngrok warning bypass header
-  useEffect(() => {
-    if (window.location.hostname.includes('.ngrok')) {
-      // Set the ngrok-skip-browser-warning header for ngrok URLs
-      const metaTag = document.createElement('meta');
-      metaTag.httpEquiv = 'ngrok-skip-browser-warning';
-      metaTag.content = 'true';
-      document.head.appendChild(metaTag);
-    }
-  }, []);
-
-  const fetchPollData = async () => {
+  const fetchPollData = useCallback(async () => {
     if (!pollId) return;
     
     try {
@@ -47,7 +30,24 @@ export default function Home() {
     } catch (error) {
       console.error('Error fetching poll data:', error);
     }
-  };
+  }, [pollId]);
+
+  useEffect(() => {
+    if (pollId) {
+      fetchPollData();
+    }
+  }, [pollId, fetchPollData]);
+
+  // Add ngrok warning bypass header
+  useEffect(() => {
+    if (window.location.hostname.includes('.ngrok')) {
+      // Set the ngrok-skip-browser-warning header for ngrok URLs
+      const metaTag = document.createElement('meta');
+      metaTag.httpEquiv = 'ngrok-skip-browser-warning';
+      metaTag.content = 'true';
+      document.head.appendChild(metaTag);
+    }
+  }, []);
 
   // Show results view if specifically requested or if poll is inactive
   if (pollId && showResults) {

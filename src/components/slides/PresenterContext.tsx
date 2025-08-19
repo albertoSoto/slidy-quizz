@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { usePolling, useSocket } from '@/hooks/useSocket';
+import { SessionManager } from '@/lib/sessionManager';
 
 export interface PresentationSlide {
   id: string | number;
@@ -34,6 +35,7 @@ interface PresenterContextType {
   setCurrentStep: (step: 'password' | 'fileSelect' | 'presenting') => void;
   isFullscreen: boolean;
   setIsFullscreen: (fullscreen: boolean) => void;
+  sessionLoading: boolean;
   
   // Presentation State
   presentation: Presentation | null;
@@ -61,10 +63,10 @@ interface PresenterContextType {
   setNgrokStarting: (starting: boolean) => void;
   
   // Socket State
-  socket: any;
+  socket: unknown;
   isConnected: boolean;
   connectedClients: number;
-  activePolls: any[];
+  activePolls: unknown[];
   
   // Actions
   handlePasswordSubmit: () => Promise<void>;
@@ -96,6 +98,7 @@ export const PresenterProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // UI State
   const [currentStep, setCurrentStep] = useState<'password' | 'fileSelect' | 'presenting'>('password');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [sessionLoading, setSessionLoading] = useState(true);
   
   // Presentation State
   const [presentation, setPresentation] = useState<Presentation | null>(null);
@@ -118,6 +121,47 @@ export const PresenterProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   });
   const [ngrokStarting, setNgrokStarting] = useState(false);
 
+  // Initialize session on mount
+  useEffect(() => {
+    const initializeSession = async () => {
+      try {
+        const existingSession = SessionManager.getSession();
+        if (existingSession) {
+          // Validate session with server
+          const response = await fetch('/api/auth/validate-session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              token: existingSession.token,
+              password: existingSession.password
+            })
+          });
+
+          if (response.ok) {
+            const data = await response.json();
+            if (data.success && data.valid) {
+              // Session is valid, skip to file selection
+              setPassword(existingSession.password);
+              setCurrentStep('fileSelect');
+              SessionManager.refreshSession(); // Extend session
+            } else {
+              SessionManager.clearSession();
+            }
+          } else {
+            SessionManager.clearSession();
+          }
+        }
+      } catch (error) {
+        console.error('Error initializing session:', error);
+        SessionManager.clearSession();
+      } finally {
+        setSessionLoading(false);
+      }
+    };
+
+    initializeSession();
+  }, []);
+
   // Fetch presentations when step changes
   useEffect(() => {
     if (currentStep !== 'password') {
@@ -125,6 +169,60 @@ export const PresenterProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       checkNgrokStatus();
     }
   }, [currentStep]);
+
+  // Action functions - define before useEffect hooks that reference them
+  const renderCurrentSlide = useCallback(async () => {
+    if (!presentation || currentSlide === null) {
+      console.log('Cannot render slide: no presentation or currentSlide');
+      return;
+    }
+
+    console.log('🎨 Rendering slide:', {
+      index: presentation.currentSlideIndex,
+      type: currentSlide.type,
+      title: currentSlide.title,
+      hasAutoQR: currentSlide.content.includes('{{AUTO_POLL_QR}}')
+    });
+
+    try {
+      const response = await fetch('/api/presentation/render-slide', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          slideIndex: presentation.currentSlideIndex,
+          slide: currentSlide
+        })
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        console.log('✅ Slide rendered successfully:', {
+          hasRenderedHtml: !!data.renderedHtml,
+          htmlLength: data.renderedHtml?.length,
+          containsImg: data.renderedHtml?.includes('<img'),
+          renderedHtml: data.renderedHtml
+        });
+        setRenderedSlideHtml(data.renderedHtml);
+        
+        setTimeout(() => {
+          const images = document.querySelectorAll('img[src*="/api/qr/"]');
+          images.forEach(img => {
+            const imgElement = img as HTMLImageElement;
+            imgElement.addEventListener('load', () => console.log('🖼️ QR Image loaded successfully:', imgElement.src));
+            imgElement.addEventListener('error', (e) => console.error('❌ QR Image failed to load:', imgElement.src, e));
+          });
+        }, 100);
+      } else {
+        console.error('❌ Failed to render slide:', response.status);
+        setRenderedSlideHtml(currentSlide.content.replace(/\n/g, '<br>'));
+      }
+    } catch (error) {
+      console.error('❌ Error rendering slide:', error);
+      setRenderedSlideHtml(currentSlide.content.replace(/\n/g, '<br>'));
+    }
+  }, [presentation, currentSlide]);
 
   // Keyboard navigation
   const handleKeyPress = useCallback((event: KeyboardEvent) => {
@@ -163,15 +261,15 @@ export const PresenterProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Socket event listeners
   useEffect(() => {
     if (socket) {
-      socket.on('poll-started', (poll: any) => {
+      socket.on('poll-started', (poll: unknown) => {
         console.log('✅ Received poll-started event:', poll);
       });
 
-      socket.on('poll-stopped', (poll: any) => {
+      socket.on('poll-stopped', (poll: unknown) => {
         console.log('⏹️ Received poll-stopped event:', poll);
       });
 
-      socket.on('poll-error', (error: any) => {
+      socket.on('poll-error', (error: unknown) => {
         console.error('❌ Poll error from server:', error);
       });
 
@@ -193,7 +291,7 @@ export const PresenterProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       });
       renderCurrentSlide();
     }
-  }, [currentSlide, presentation]);
+  }, [currentSlide, presentation, renderCurrentSlide]);
 
   // Auto-refresh results slides
   useEffect(() => {
@@ -212,9 +310,8 @@ export const PresenterProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         clearInterval(intervalId);
       }
     };
-  }, [currentSlide]);
+  }, [currentSlide, renderCurrentSlide]);
 
-  // Action functions
   const fetchPresentations = async () => {
     try {
       setAvailablePresentations(['sample-presentation.md']);
@@ -283,7 +380,34 @@ export const PresenterProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       alert('Please enter a password');
       return;
     }
-    setCurrentStep('fileSelect');
+
+    try {
+      // Validate password with server
+      const response = await fetch('/api/auth/validate-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: 'new-session', // Placeholder for new session
+          password
+        })
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        if (data.success && data.valid) {
+          // Create and store session
+          SessionManager.createSession(password);
+          setCurrentStep('fileSelect');
+        } else {
+          alert('Invalid password');
+        }
+      } else {
+        alert('Authentication failed');
+      }
+    } catch (error) {
+      console.error('Error during authentication:', error);
+      alert('Authentication error');
+    }
   };
 
   const loadPresentation = async () => {
@@ -339,40 +463,7 @@ export const PresenterProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   };
 
-  const handleNavigation = async (direction: 'next' | 'previous') => {
-    if (!presentation) {
-      console.error('No presentation loaded');
-      return;
-    }
-
-    const currentIndex = presentation.currentSlideIndex;
-    let newIndex = currentIndex;
-
-    if (direction === 'next' && currentIndex < presentation.slides.length - 1) {
-      newIndex = currentIndex + 1;
-    } else if (direction === 'previous' && currentIndex > 0) {
-      newIndex = currentIndex - 1;
-    }
-
-    console.log('Navigation:', { direction, currentIndex, newIndex, totalSlides: presentation.slides.length });
-
-    if (newIndex !== currentIndex) {
-      const updatedPresentation = {
-        ...presentation,
-        currentSlideIndex: newIndex
-      };
-      
-      const newSlide = presentation.slides[newIndex];
-      console.log('Navigating to slide:', { index: newIndex, type: newSlide.type, title: newSlide.title });
-      
-      setPresentation(updatedPresentation);
-      setCurrentSlide(newSlide);
-      
-      await handleSlideChange(newSlide, newIndex);
-    }
-  };
-
-  const handleSlideChange = async (slide: PresentationSlide, slideIndex: number) => {
+  const handleSlideChange = useCallback(async (slide: PresentationSlide, slideIndex: number) => {
     console.log('handleSlideChange called:', { 
       slideType: slide.type, 
       slideIndex, 
@@ -417,60 +508,40 @@ export const PresenterProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch (error) {
       console.error('Error handling slide change:', error);
     }
-  };
+  }, [socket, isConnected]);
 
-  const renderCurrentSlide = async () => {
-    if (!presentation || currentSlide === null) {
-      console.log('Cannot render slide: no presentation or currentSlide');
+  const handleNavigation = useCallback(async (direction: 'next' | 'previous') => {
+    if (!presentation) {
+      console.error('No presentation loaded');
       return;
     }
 
-    console.log('🎨 Rendering slide:', {
-      index: presentation.currentSlideIndex,
-      type: currentSlide.type,
-      title: currentSlide.title,
-      hasAutoQR: currentSlide.content.includes('{{AUTO_POLL_QR}}')
-    });
+    const currentIndex = presentation.currentSlideIndex;
+    let newIndex = currentIndex;
 
-    try {
-      const response = await fetch('/api/presentation/render-slide', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          slideIndex: presentation.currentSlideIndex,
-          slide: currentSlide
-        })
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        console.log('✅ Slide rendered successfully:', {
-          hasRenderedHtml: !!data.renderedHtml,
-          htmlLength: data.renderedHtml?.length,
-          containsImg: data.renderedHtml?.includes('<img'),
-          renderedHtml: data.renderedHtml
-        });
-        setRenderedSlideHtml(data.renderedHtml);
-        
-        setTimeout(() => {
-          const images = document.querySelectorAll('img[src*="/api/qr/"]');
-          images.forEach(img => {
-            const imgElement = img as HTMLImageElement;
-            imgElement.addEventListener('load', () => console.log('🖼️ QR Image loaded successfully:', imgElement.src));
-            imgElement.addEventListener('error', (e) => console.error('❌ QR Image failed to load:', imgElement.src, e));
-          });
-        }, 100);
-      } else {
-        console.error('❌ Failed to render slide:', response.status);
-        setRenderedSlideHtml(currentSlide.content.replace(/\n/g, '<br>'));
-      }
-    } catch (error) {
-      console.error('❌ Error rendering slide:', error);
-      setRenderedSlideHtml(currentSlide.content.replace(/\n/g, '<br>'));
+    if (direction === 'next' && currentIndex < presentation.slides.length - 1) {
+      newIndex = currentIndex + 1;
+    } else if (direction === 'previous' && currentIndex > 0) {
+      newIndex = currentIndex - 1;
     }
-  };
+
+    console.log('Navigation:', { direction, currentIndex, newIndex, totalSlides: presentation.slides.length });
+
+    if (newIndex !== currentIndex) {
+      const updatedPresentation = {
+        ...presentation,
+        currentSlideIndex: newIndex
+      };
+      
+      const newSlide = presentation.slides[newIndex];
+      console.log('Navigating to slide:', { index: newIndex, type: newSlide.type, title: newSlide.title });
+      
+      setPresentation(updatedPresentation);
+      setCurrentSlide(newSlide);
+      
+      await handleSlideChange(newSlide, newIndex);
+    }
+  }, [presentation, handleSlideChange]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -498,6 +569,7 @@ export const PresenterProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setCurrentStep,
     isFullscreen,
     setIsFullscreen,
+    sessionLoading,
     presentation,
     setPresentation,
     currentSlide,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Poll } from '@/lib/socketio';
 
 interface PollResultsProps {
@@ -16,9 +16,9 @@ export default function PollResults({ pollId, poll: initialPoll }: PollResultsPr
     if (!initialPoll) {
       fetchPollResults();
     }
-  }, [pollId, initialPoll]);
+  }, [pollId, initialPoll, fetchPollResults]);
 
-  const fetchPollResults = async () => {
+  const fetchPollResults = useCallback(async () => {
     try {
       setLoading(true);
       const response = await fetch('/api/poll/active');
@@ -32,7 +32,7 @@ export default function PollResults({ pollId, poll: initialPoll }: PollResultsPr
     } finally {
       setLoading(false);
     }
-  };
+  }, [pollId]);
 
   if (loading) {
     return (
@@ -52,7 +52,7 @@ export default function PollResults({ pollId, poll: initialPoll }: PollResultsPr
           <div className="text-4xl mb-4">❓</div>
           <h2 className="text-xl font-bold mb-2">Poll Not Found</h2>
           <p className="text-gray-600 dark:text-gray-300">
-            The poll "{pollId}" could not be found or may have been removed.
+            The poll &quot;{pollId}&quot; could not be found or may have been removed.
           </p>
         </div>
       </div>

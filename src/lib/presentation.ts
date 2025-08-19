@@ -31,7 +31,7 @@ export class PresentationService {
         const markdownContent = markdownPart.trim();
 
         // Parse YAML frontmatter
-        let frontmatter: any = {};
+        let frontmatter: Record<string, unknown> = {};
         if (yamlContent) {
           try {
             frontmatter = yaml.parse(yamlContent) || {};
@@ -76,7 +76,7 @@ export class PresentationService {
     }
   }
 
-  private static generatePollContent(poll: any, pollId: string): string {
+  private static generatePollContent(poll: { question: string; options: string[] }, pollId: string): string {
     const ngrokUrl = NgrokService.getUrl() || 'http://localhost:3000';
     
     console.log(`🎯 Generating poll content for ${pollId} with ngrok URL: ${ngrokUrl}`);
@@ -112,17 +112,17 @@ Results for poll: **${resultsFor}**
       }
       
       const data = await response.json();
-      const poll = data.polls?.find((p: any) => p.id === pollId);
+      const poll = data.polls?.find((p: { id: string }) => p.id === pollId);
       
       if (!poll) {
-        console.log(`Poll ${pollId} not found in active polls:`, data.polls?.map((p: any) => p.id));
+        console.log(`Poll ${pollId} not found in active polls:`, data.polls?.map((p: { id: string }) => p.id));
         return `# Poll Results
 
 **Poll "${pollId}" not found or no votes yet.**
 
 *Poll may not have been started or received any votes.*
 
-*Available polls: ${data.polls?.map((p: any) => p.id).join(', ') || 'none'}*`;
+*Available polls: ${data.polls?.map((p: { id: string }) => p.id).join(', ') || 'none'}*`;
       }
 
       console.log(`🎯 Generating results for poll ${pollId} with ${poll.totalVotes} votes`);
@@ -260,7 +260,7 @@ Results for poll: **${resultsFor}**
   static renderPresentationToMarp(slides: PresentationSlide[]): string {
     try {
       const marpContent = slides.map(slide => {
-        let slideContent = `---\n\n# ${slide.title}\n\n${slide.content}\n\n`;
+        const slideContent = `---\n\n# ${slide.title}\n\n${slide.content}\n\n`;
         return slideContent;
       }).join('');
 

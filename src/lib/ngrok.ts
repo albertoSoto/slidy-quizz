@@ -1,7 +1,7 @@
 import ngrok from '@ngrok/ngrok';
 
 let ngrokUrl: string | null = null;
-let ngrokListener: any = null;
+let ngrokListener: unknown = null;
 let isStarting: boolean = false;
 
 export class NgrokService {

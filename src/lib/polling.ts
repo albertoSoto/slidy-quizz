@@ -1,4 +1,4 @@
-import { Poll, PollOption, polls } from './socketio';
+import { Poll, polls } from './socketio';
 
 export class PollingService {
   static createPoll(id: string, question: string, options: string[], slideIndex?: number): Poll {

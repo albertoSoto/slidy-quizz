@@ -36,7 +36,7 @@ export const ActivePolls: React.FC = () => {
                 <div className="text-xs font-medium mb-1 truncate">{poll.question}</div>
                 <div className="text-xs text-gray-300 mb-2">{poll.totalVotes} votes</div>
                 <div className="space-y-1">
-                  {poll.options.slice(0, 3).map((option: any) => {
+                  {poll.options.slice(0, 3).map((option: { id: string; text: string; votes: number }) => {
                     const percentage = poll.totalVotes > 0 ? (option.votes / poll.totalVotes) * 100 : 0;
                     return (
                       <div key={option.id} className="flex items-center gap-1 text-xs">

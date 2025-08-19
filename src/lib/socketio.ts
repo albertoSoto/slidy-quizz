@@ -40,8 +40,8 @@ export interface PresentationSlide {
 }
 
 // In-memory stores
-export let polls: Map<string, Poll> = new Map();
-export let connectedClients = new Set<string>();
+export const polls: Map<string, Poll> = new Map();
+export const connectedClients = new Set<string>();
 export let currentPresentation: {
   slides: PresentationSlide[];
   currentSlideIndex: number;
