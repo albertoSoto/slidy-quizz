@@ -3,6 +3,25 @@
 import { useState, useEffect, useCallback } from 'react';
 import { usePolling, useSocket } from '@/hooks/useSocket';
 
+interface PresentationSlide {
+  id: string | number;
+  title: string;
+  type: 'poll' | 'results' | 'content';
+  content: string;
+  poll?: {
+    id: string;
+    question: string;
+    options: string[];
+  };
+  resultsFor?: string;
+}
+
+interface Presentation {
+  slides: PresentationSlide[];
+  currentSlideIndex: number;
+  filename: string;
+}
+
 export default function PresenterView() {
   const { activePolls } = usePolling();
   const { socket, isConnected, connectedClients } = useSocket();
@@ -12,8 +31,8 @@ export default function PresenterView() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   
   // Local presentation state (not managed by WebSocket)
-  const [presentation, setPresentation] = useState<any>(null);
-  const [currentSlide, setCurrentSlide] = useState<any>(null);
+  const [presentation, setPresentation] = useState<Presentation | null>(null);
+  const [currentSlide, setCurrentSlide] = useState<PresentationSlide | null>(null);
   
   const [availablePresentations, setAvailablePresentations] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState<string>('');
@@ -240,8 +259,9 @@ export default function PresenterView() {
         setTimeout(() => {
           const images = document.querySelectorAll('img[src*="/api/qr/"]');
           images.forEach(img => {
-            img.addEventListener('load', () => console.log('🖼️ QR Image loaded successfully:', img.src));
-            img.addEventListener('error', (e) => console.error('❌ QR Image failed to load:', img.src, e));
+            const imgElement = img as HTMLImageElement;
+            imgElement.addEventListener('load', () => console.log('🖼️ QR Image loaded successfully:', imgElement.src));
+            imgElement.addEventListener('error', (e) => console.error('❌ QR Image failed to load:', imgElement.src, e));
           });
         }, 100);
       } else {
@@ -363,7 +383,7 @@ export default function PresenterView() {
     }
   };
 
-  const handleSlideChange = async (slide: any, slideIndex: number) => {
+  const handleSlideChange = async (slide: PresentationSlide, slideIndex: number) => {
     console.log('handleSlideChange called:', { 
       slideType: slide.type, 
       slideIndex, 
@@ -493,11 +513,11 @@ export default function PresenterView() {
 
   // Main Presentation View
   return (
-    <div className={`${isFullscreen ? 'fixed inset-0 z-50' : 'min-h-screen'} bg-gray-900 text-white flex`}>
+    <div className={`${isFullscreen ? 'fixed inset-0 z-50' : 'h-screen'} bg-gray-900 text-white flex overflow-hidden`}>
       {/* Main Slide Area */}
-      <div className="flex-1 flex flex-col p-2">
+      <div className="flex-1 flex flex-col p-2 min-h-0">
         {/* Header Bar */}
-        <div className="flex items-center justify-between p-2 bg-gray-800 rounded-lg mb-2">
+        <div className="flex items-center justify-between p-2 bg-gray-800 rounded-lg mb-2 flex-shrink-0">
           <div className="flex items-center gap-4">
             <h1 className="text-lg font-bold">Presenter Mode</h1>
             <span className="text-sm text-gray-300">
@@ -530,13 +550,13 @@ export default function PresenterView() {
         </div>
 
         {/* Main Slide Display */}
-        <div className="flex-1 bg-white rounded-lg overflow-hidden">
+        <div className="flex-1 bg-white rounded-lg overflow-hidden min-h-0">
           {currentSlide ? (
             <div className="h-full flex flex-col">
-              <div className="p-4 border-b bg-gray-50">
+              <div className="p-4 border-b bg-gray-50 flex-shrink-0">
                 <h2 className="text-2xl font-bold text-gray-900">{currentSlide.title}</h2>
               </div>
-              <div className="flex-1 p-6 overflow-auto">
+              <div className="flex-1 p-6 overflow-auto min-h-0">
                 <div className="prose prose-lg max-w-none text-gray-900">
                   {renderedSlideHtml ? (
                     <div dangerouslySetInnerHTML={{ __html: renderedSlideHtml }} />
@@ -557,7 +577,7 @@ export default function PresenterView() {
         </div>
 
         {/* Navigation Controls */}
-        <div className="flex items-center justify-between p-2 bg-gray-800 rounded-lg mt-2">
+        <div className="flex items-center justify-between p-2 bg-gray-800 rounded-lg mt-2 flex-shrink-0">
           <button
             onClick={() => handleNavigation('previous')}
             disabled={!presentation || presentation.currentSlideIndex === 0}
@@ -566,7 +586,7 @@ export default function PresenterView() {
             ← Previous
           </button>
           
-          <div className="text-sm text-gray-300">
+          <div className="text-sm text-gray-300 text-center">
             Use ← → arrow keys to navigate • Ctrl/Cmd + F for fullscreen • Esc to exit fullscreen
           </div>
           
@@ -581,9 +601,9 @@ export default function PresenterView() {
       </div>
 
       {/* Right Sidebar */}
-      <div className="w-80 bg-gray-800 p-2 flex flex-col gap-2 overflow-y-auto">
+      <div className="w-80 bg-gray-800 p-2 flex flex-col gap-2 min-h-0">
         {/* Connection Status */}
-        <div className="bg-gray-700 rounded-lg p-3">
+        <div className="bg-gray-700 rounded-lg p-3 flex-shrink-0">
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm font-medium">Status</span>
             <div className="flex items-center gap-2">
@@ -609,80 +629,122 @@ export default function PresenterView() {
 
         {/* QR Code for Current Poll */}
         {currentSlide?.type === 'poll' && currentSlide.poll && ngrokStatus.url && (
-          <div className="bg-gray-700 rounded-lg p-3">
-            <h3 className="text-sm font-medium mb-2">QR Code</h3>
+          <div className="bg-gray-700 rounded-lg p-4 flex-shrink-0">
+            <h3 className="text-sm font-medium mb-3">QR Code</h3>
             <div className="text-center">
               <img 
                 src={`http://localhost:${process.env.PORT || '3000'}/api/qr/${currentSlide.poll.id}?url=${Buffer.from(ngrokStatus.url).toString('base64')}`}
                 alt={`QR Code for ${currentSlide.poll.id}`}
-                className="w-32 h-32 mx-auto bg-white rounded"
+                className="w-48 h-48 mx-auto bg-white rounded-lg shadow-lg"
               />
-              <p className="text-xs text-gray-300 mt-1">{currentSlide.poll.question}</p>
+              <p className="text-sm text-gray-300 mt-2 font-medium">{currentSlide.poll.question}</p>
             </div>
           </div>
         )}
 
         {/* Active Polls */}
-        <div className="bg-gray-700 rounded-lg p-3 flex-1">
-          <h3 className="text-sm font-medium mb-2">Active Polls</h3>
-          {activePolls.length > 0 ? (
-            <div className="space-y-2">
-              {activePolls.map((poll) => (
-                <div key={poll.id} className="bg-gray-600 rounded p-2">
-                  <div className="text-xs font-medium mb-1 truncate">{poll.question}</div>
-                  <div className="text-xs text-gray-300 mb-2">{poll.totalVotes} votes</div>
-                  <div className="space-y-1">
-                    {poll.options.slice(0, 3).map((option) => {
-                      const percentage = poll.totalVotes > 0 ? (option.votes / poll.totalVotes) * 100 : 0;
-                      return (
-                        <div key={option.id} className="flex items-center gap-1 text-xs">
-                          <div className="w-8 bg-gray-500 rounded-full h-1">
-                            <div className="bg-blue-400 h-1 rounded-full" style={{ width: `${percentage}%` }} />
+        <div className="bg-gray-700 rounded-lg p-3 flex-1 min-h-0 flex flex-col">
+          <h3 className="text-sm font-medium mb-2 flex-shrink-0">Active Polls</h3>
+          <div className="flex-1 min-h-0 overflow-hidden">
+            {activePolls.length > 0 ? (
+              <div className="h-full overflow-y-auto space-y-2 pr-1" style={{
+                scrollbarWidth: 'thin',
+                scrollbarColor: '#4B5563 #374151'
+              }}>
+                <style jsx>{`
+                  .h-full::-webkit-scrollbar {
+                    width: 6px;
+                  }
+                  .h-full::-webkit-scrollbar-track {
+                    background: #374151;
+                    border-radius: 3px;
+                  }
+                  .h-full::-webkit-scrollbar-thumb {
+                    background: #4B5563;
+                    border-radius: 3px;
+                  }
+                  .h-full::-webkit-scrollbar-thumb:hover {
+                    background: #6B7280;
+                  }
+                `}</style>
+                {activePolls.map((poll) => (
+                  <div key={poll.id} className="bg-gray-600 rounded p-2">
+                    <div className="text-xs font-medium mb-1 truncate">{poll.question}</div>
+                    <div className="text-xs text-gray-300 mb-2">{poll.totalVotes} votes</div>
+                    <div className="space-y-1">
+                      {poll.options.slice(0, 3).map((option) => {
+                        const percentage = poll.totalVotes > 0 ? (option.votes / poll.totalVotes) * 100 : 0;
+                        return (
+                          <div key={option.id} className="flex items-center gap-1 text-xs">
+                            <div className="w-8 bg-gray-500 rounded-full h-1">
+                              <div className="bg-blue-400 h-1 rounded-full" style={{ width: `${percentage}%` }} />
+                            </div>
+                            <span className="flex-1 truncate">{option.text}</span>
+                            <span className="text-gray-300">{option.votes}</span>
                           </div>
-                          <span className="flex-1 truncate">{option.text}</span>
-                          <span className="text-gray-300">{option.votes}</span>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-xs text-gray-400 text-center py-8">No active polls</div>
+            )}
+          </div>
+        </div>
+
+        {/* Slide Overview */}
+        <div className="bg-gray-700 rounded-lg p-3 h-64 flex-shrink-0 flex flex-col">
+          <h3 className="text-sm font-medium mb-2 flex-shrink-0">Slides</h3>
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <div className="h-full overflow-y-auto space-y-1 pr-1" style={{
+              scrollbarWidth: 'thin',
+              scrollbarColor: '#4B5563 #374151'
+            }}>
+              <style jsx>{`
+                .h-full::-webkit-scrollbar {
+                  width: 6px;
+                }
+                .h-full::-webkit-scrollbar-track {
+                  background: #374151;
+                  border-radius: 3px;
+                }
+                .h-full::-webkit-scrollbar-thumb {
+                  background: #4B5563;
+                  border-radius: 3px;
+                }
+                .h-full::-webkit-scrollbar-thumb:hover {
+                  background: #6B7280;
+                }
+              `}</style>
+              {presentation?.slides.map((slide: PresentationSlide, index: number) => (
+                <div
+                  key={slide.id}
+                  className={`p-2 rounded text-xs cursor-pointer transition-colors ${
+                    index === presentation.currentSlideIndex
+                      ? 'bg-blue-600'
+                      : 'bg-gray-600 hover:bg-gray-500'
+                  }`}
+                  onClick={() => {
+                    // Quick slide navigation
+                    const updatedPresentation = { ...presentation, currentSlideIndex: index };
+                    setPresentation(updatedPresentation);
+                    setCurrentSlide(slide);
+                    handleSlideChange(slide, index);
+                  }}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="truncate">{index + 1}. {slide.title}</span>
+                    <span className={`px-1 rounded text-xs ${
+                      slide.type === 'poll' ? 'bg-green-500' : slide.type === 'results' ? 'bg-blue-500' : 'bg-gray-500'
+                    }`}>
+                      {slide.type[0].toUpperCase()}
+                    </span>
                   </div>
                 </div>
               ))}
             </div>
-          ) : (
-            <div className="text-xs text-gray-400 text-center py-4">No active polls</div>
-          )}
-        </div>
-
-        {/* Slide Overview */}
-        <div className="bg-gray-700 rounded-lg p-3 max-h-64 overflow-y-auto">
-          <h3 className="text-sm font-medium mb-2">Slides</h3>
-          <div className="space-y-1">
-            {presentation?.slides.map((slide, index) => (
-              <div
-                key={slide.id}
-                className={`p-2 rounded text-xs cursor-pointer transition-colors ${
-                  index === presentation.currentSlideIndex
-                    ? 'bg-blue-600'
-                    : 'bg-gray-600 hover:bg-gray-500'
-                }`}
-                onClick={() => {
-                  // Quick slide navigation
-                  const updatedPresentation = { ...presentation, currentSlideIndex: index };
-                  setPresentation(updatedPresentation);
-                  setCurrentSlide(slide);
-                  handleSlideChange(slide, index);
-                }}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="truncate">{index + 1}. {slide.title}</span>
-                  <span className={`px-1 rounded text-xs ${
-                    slide.type === 'poll' ? 'bg-green-500' : slide.type === 'results' ? 'bg-blue-500' : 'bg-gray-500'
-                  }`}>
-                    {slide.type[0].toUpperCase()}
-                  </span>
-                </div>
-              </div>
-            ))}
           </div>
         </div>
       </div>
